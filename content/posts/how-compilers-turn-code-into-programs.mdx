@@ -1,0 +1,133 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+When you write `total = price * quantity` and press run, something remarkable happens. Your human-readable text — with its variable names, indentation, and comments — is transformed into the binary instructions a CPU actually executes, or into bytecode a virtual machine interprets, quickly enough that you never notice. That transformation is the work of a **compiler**, one of the most sophisticated and foundational pieces of software in computing. Compilers sit underneath every language you use, every application you ship, and every error message you have ever puzzled over.
+
+Understanding how compilers work is not just for language designers. It explains why some code is fast and some is slow, why certain errors are caught before your program runs and others only appear at runtime, what optimisation really does, and why tools like linters, formatters, and code generators feel like compiler cousins — because they are. This guide walks through the full pipeline, from raw source text to running program.
+
+## Compilers, Interpreters, and the Space Between
+
+The classic distinction is simple. A **compiler** translates source code into another form — usually machine code — ahead of time, producing an executable you can run later. An **interpreter** executes source code directly, statement by statement, with no separate build step. C, C++, Rust, and Go are typically compiled; Python, Ruby, and JavaScript began as interpreted.
+
+Modern reality is a spectrum. Java and C# compile to **bytecode** for a virtual machine, which then compiles hot code to native instructions at runtime using a **just-in-time (JIT) compiler**. JavaScript engines do the same, interpreting first and JIT-compiling frequently executed functions. Python compiles source to bytecode cached in `.pyc` files, then interprets that. Even "interpreted" languages therefore contain most of a compiler's front half. The pipeline below applies, with variations, to all of them.
+
+## Stage 1: Lexical Analysis — Text into Tokens
+
+The compiler's first job is to read characters and group them into **tokens**: the smallest meaningful units of the language. A lexer (or scanner) turns `total = price * 1.2;` into a stream like `IDENTIFIER(total)`, `ASSIGN`, `IDENTIFIER(price)`, `MULTIPLY`, `NUMBER(1.2)`, `SEMICOLON`. Whitespace and comments are discarded; keywords are distinguished from identifiers; string and number literals are recognised.
+
+Lexers are typically built on finite automata and process input in a single linear pass. Errors at this stage are character-level: an unterminated string, an illegal character. Everything downstream works with tokens, never raw text, which is why compilers are indifferent to your formatting — and why formatters can reformat code safely by reprinting the token stream.
+
+## Stage 2: Parsing — Tokens into a Tree
+
+The **parser** consumes tokens and builds an **abstract syntax tree (AST)**, a hierarchical structure reflecting the grammar of the language. For `total = price * quantity + tax`, the tree encodes that multiplication binds tighter than addition, so the expression means `(price * quantity) + tax`, not `price * (quantity + tax)`. Parentheses in source exist purely to steer this tree-building; they do not appear in the final AST.
+
+Parsers are driven by a formal grammar, and most production parsers are recursive descent — hand-written functions mirroring grammar rules — or generated from grammar specifications. Syntax errors ("expected ';'", "unexpected token") come from this stage. The AST is the central data structure of the whole compiler: nearly every later stage, and every tool from linters to refactoring engines, operates on it.
+
+```text
+        Assignment
+        /        \
+   total          +
+                 / \
+                *   tax
+               / \
+          price   quantity
+```
+
+<Callout title="The AST is why your tools are smart">
+Syntax highlighting, go-to-definition, rename refactoring, lint rules, and formatters all work because they parse code into the same tree the compiler builds. When an editor underlines a variable's other uses, it is walking an AST with symbol information attached — not doing text search. Learning to think in trees makes these tools far less mysterious.
+</Callout>
+
+## Stage 3: Semantic Analysis — Does It Make Sense?
+
+A program can be grammatically perfect and still meaningless: adding a string to a function, calling a variable that was never declared, returning text from a function declared to return a number. **Semantic analysis** checks these rules. It builds a **symbol table** recording every declaration and its scope, resolves each name to its definition, and performs **type checking**, verifying that operations receive compatible types.
+
+This stage is where statically typed languages earn their keep. In Rust, TypeScript, Java, or Go, a large class of bugs — wrong argument types, missing fields, null dereferences in strict modes — is rejected before the program ever runs. Dynamically typed languages defer these checks to runtime, trading early safety for flexibility. Either way, the checks happen; the question is when, and who pays when they fail.
+
+Semantic analysis also annotates the AST: each expression node learns its type, each identifier learns which declaration it refers to. Later stages rely on these annotations constantly — code generation needs to know whether `+` means integer addition, floating-point addition, or string concatenation.
+
+## Stage 4: Intermediate Representation and Optimisation
+
+Most serious compilers do not go directly from AST to machine code. They lower the program into an **intermediate representation (IR)** — a simpler, machine-independent language designed for analysis and transformation. LLVM IR, used by Clang, Rust, and Swift, is the best-known example. The IR strips away syntactic sugar, makes control flow explicit as basic blocks and branches, and represents each operation in a uniform form.
+
+Optimisation happens largely on the IR, as a pipeline of passes, each improving the code in a specific way:
+
+| Optimisation | What it does | Example |
+| --- | --- | --- |
+| Constant folding | Computes constant expressions at compile time | `60 * 60` becomes `3600` |
+| Dead code elimination | Removes code whose result is never used | Deleting an unused variable's computation |
+| Inlining | Replaces a function call with the function body | Small helpers vanish into callers |
+| Loop-invariant motion | Hoists unchanging computation out of loops | Computing a length once, not per iteration |
+| Common subexpression elimination | Reuses a value computed earlier | `a * b` calculated once, used twice |
+| Strength reduction | Replaces expensive ops with cheaper ones | Multiplication by 8 becomes a shift |
+
+Optimisers must be conservative: a transformation is allowed only if it provably preserves the program's observable behaviour. This is where language rules about undefined behaviour matter — in C, signed integer overflow is undefined, which licenses the optimiser to assume it never happens and transform code accordingly, occasionally with surprising results. It is also why "the compiler has a bug" is almost never the explanation for misbehaving code, and why optimisation levels (`-O0` through `-O3`) trade compile time and debuggability against runtime speed.
+
+<Callout title="Optimisation explains impossible benchmark results">
+If a benchmark loop's result is never used, the optimiser may delete the entire loop, and you measure nothing at incredible speed. Serious benchmarking tools therefore force results to be consumed. Whenever code runs suspiciously fast, ask what the compiler proved it could throw away.
+</Callout>
+
+## Stage 5: Code Generation, Linking, and Loading
+
+The final stage, **code generation**, translates IR into target machine code: selecting instructions, allocating variables to the CPU's limited registers (a graph-colouring problem in its classic formulation), and scheduling instructions to keep the processor's pipelines busy. The output is usually an **object file** containing machine code plus metadata about symbols it defines and symbols it needs from elsewhere.
+
+The **linker** then combines object files and libraries into an executable, resolving cross-references — your call to `printf` is connected to the C library's implementation — and laying out the program's memory image. Static linking copies library code into the executable; dynamic linking defers connection to load time, sharing one copy of common libraries among all processes. Finally, the operating system's **loader** maps the executable into memory, sets up the stack, and jumps to the entry point. Only now does your `main` function run.
+
+A tiny example shows the journey. This C function:
+
+```c
+int add(int a, int b) {
+    return a + b;
+}
+```
+
+becomes, on x86-64 with optimisation, essentially two instructions:
+
+```asm
+add:
+    lea eax, [rdi + rsi]   ; eax = a + b
+    ret
+```
+
+The variable names, the function signature, the braces — all gone, distilled into arithmetic the hardware understands. Everything the compiler did was in service of producing correct sequences like this, at scale, for programs with millions of lines.
+
+## Just-in-Time Compilation and Runtime Feedback
+
+JIT compilers add a twist: they compile while the program runs, using information only available at runtime. A JavaScript engine observes that a function always receives integers and generates specialised machine code for that case, with a guard that falls back to slower generic code if a string ever appears. Java's HotSpot JVM profiles which branches are taken and inlines accordingly. This is why long-running JIT-compiled programs often get faster over their first minutes — the compiler is learning the workload — and why warm-up matters in benchmarks.
+
+The trade-off is startup time and memory: JIT compilation spends CPU during execution and keeps both bytecode and native code around. Ahead-of-time compilation spends that effort at build time instead. Neither dominates; they suit different deployment shapes, which is why both thrive.
+
+<Callout title="Transpilers are compilers too">
+TypeScript compiling to JavaScript, Babel transforming modern syntax for older browsers, and Sass compiling to CSS all follow the same pipeline: lex, parse, analyse, transform the AST, generate output. The target just happens to be another source language. Once you see the pattern, you start noticing compilers everywhere — including in template engines, query builders, and regular expression engines.
+</Callout>
+
+## Errors, Diagnostics, and Developer Experience
+
+A compiler's least glamorous and most felt job is complaining helpfully. Modern compilers invest heavily in diagnostics: precise source spans, suggested fixes, and explanations that teach rather than merely reject. Rust and Elm are famous for error messages that read like tutoring. This is not cosmetic. Compile-time errors are the cheapest bugs you will ever fix — found instantly, located exactly, before any user is affected — and good diagnostics multiply that value. When you choose a language or configure strictness settings, you are partly choosing how much of this safety net you want.
+
+## Frequently Asked Questions
+
+### What is the difference between a compiler and an interpreter?
+
+A compiler translates code into another form (machine code or bytecode) before execution; an interpreter executes code directly. Most modern runtimes blend both: compile to bytecode, interpret it, and JIT-compile hot paths to native code while running.
+
+### Why are compiled programs usually faster?
+
+Because the compiler can analyse the whole program ahead of time — inlining, eliminating dead code, allocating registers — and produce machine code tailored to the target CPU. Interpreters pay dispatch overhead per operation, though JIT compilation closes much of the gap for long-running programs.
+
+### What does optimisation level actually change?
+
+Higher levels enable more aggressive and expensive transformation passes, and sometimes relax strict floating-point or aliasing rules. The result is typically faster code that takes longer to compile and is harder to debug, because the mapping back to source lines becomes approximate.
+
+### Can a compiler catch all bugs?
+
+No. It catches violations of the rules it checks: syntax, types, definite assignment, borrow rules in Rust. Logic errors — computing the wrong thing correctly — remain yours. The halting problem guarantees no compiler can decide every property of every program, which is why testing remains essential.
+
+### How long does compilation take, and why?
+
+It scales with program size and optimisation effort; large C++ projects can take minutes to hours, which is why incremental compilation, caching, and build systems exist. Rust and Go were designed partly in reaction to this, prioritising fast builds and good diagnostics.
+
+## Conclusion
+
+A compiler is a pipeline of translations, each stage raising the level of abstraction in reverse: characters become tokens, tokens become a tree, the tree is checked for meaning, lowered to an intermediate form, optimised, and finally rendered as machine instructions and linked into a program. Every stage exists to solve a specific problem — grammar, meaning, efficiency, hardware detail — and the same architecture reappears in interpreters, JIT engines, transpilers, linters, and formatters. Once you understand the pipeline, compiler errors stop being cryptic, performance behaviour becomes explainable, and the boundary between "my code" and "the machine" turns into a place you can reason about rather than a black box. That reasoning is a permanent upgrade to how you write software in any language.
+
+<ToolBox tools={['find-and-replace', 'grammar-checker', 'word-counter', 'pdf-to-text', 'reading-time-calculator']} />

@@ -1,0 +1,117 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How the Internet Actually Works: From Click to Page
+
+You type an address, press Enter, and a page appears, often in well under a second. Behind that small moment sits one of the most complex systems humans have ever built: billions of devices, undersea cables, satellites, data centers, and layers of protocols cooperating without any single owner or central controller. The internet feels like magic precisely because its machinery is hidden. Understanding that machinery makes you a better developer, a sharper troubleshooter, and a more informed citizen of the network.
+
+This guide follows a single web request from your keyboard to a server and back. Along the way it explains IP addresses, DNS, routing, TCP, UDP, TLS, HTTP, and the content delivery networks that bring data physically closer to you. No prior networking background is required, only curiosity.
+
+## The internet is a network of networks
+
+The internet is not one network. It is tens of thousands of independently operated networks, called autonomous systems, that agree to exchange traffic using shared protocols. Your home internet service provider is one. A university, a mobile carrier, a cloud provider, and a large technology company each run their own. These networks interconnect at exchange points and through private links, forming a mesh with no center.
+
+This design came from resilience. If one path fails, traffic can be routed another way. No single company or government operates the whole system, although individual parts are owned and regulated. The shared language that makes cooperation possible is a stack of protocols, most famously TCP/IP. A protocol is simply an agreed format and set of rules for exchanging messages, like a postal system agreeing on envelope sizes and address formats.
+
+Data travels in packets: small chunks, typically up to about 1,500 bytes on many links, each carrying part of your message plus addressing information. Packets from the same message may take different routes and arrive out of order. The receiving computer reassembles them. Packet switching lets many conversations share the same cables efficiently, unlike old telephone circuits that reserved a dedicated line for each call.
+
+<Callout title="The postal analogy">
+  Think of packets as postcards. Each carries a destination address, travels independently through sorting offices, and may arrive in any order. The receiver reconstructs the full message from the pile.
+</Callout>
+
+## IP addresses: where packets are going
+
+Every device on the internet needs an address so packets can find it. Internet Protocol addresses come in two versions. IPv4 addresses look like 192.0.2.1 and provide about 4.3 billion combinations, which the world has effectively exhausted. IPv6 addresses look like 2001:db8::1 and provide an astronomically larger space, enough for every device imaginable. Adoption of IPv6 continues because the transition must happen without breaking the existing network.
+
+Most home devices do not have public addresses. Your router performs network address translation, or NAT, letting many private addresses share one public address. When your laptop requests a page, the router rewrites the packet's source address and remembers the mapping so replies return to the right device. NAT conserved IPv4 addresses for decades, though it complicates direct device-to-device connections.
+
+Addresses also have structure. Routers do not need a route to every individual device; they route toward blocks of addresses, called prefixes, much as postal systems route toward cities before streets. This aggregation keeps routing tables manageable even as the network grows.
+
+## DNS: the internet's phone book
+
+Humans remember names, not numbers. The Domain Name System translates a name such as example.com into an IP address. DNS is a distributed database, organized as a hierarchy. At the top sit root servers. Below them, servers for top-level domains such as .com. Below those, authoritative servers for individual domains, operated by the domain owner or their provider.
+
+When you visit a site, your device usually asks a recursive resolver, often run by your provider or a public service. If the resolver has the answer cached, it replies immediately. Otherwise it walks the hierarchy: asking a root server where .com lives, asking .com where example.com lives, then asking that domain's server for the final address. Answers carry a time-to-live value telling caches how long they may reuse them.
+
+DNS does more than map names to addresses. MX records direct email. TXT records carry verification and security policies. CNAME records alias one name to another. Modern encrypted variants, DNS over HTTPS and DNS over TLS, protect lookups from eavesdropping and tampering on the local network. When a site "does not load" but the connection is fine, DNS is a frequent culprit, which is why checking records directly is a core troubleshooting skill.
+
+## Routing: finding a path across the mesh
+
+Once your computer knows the destination address, packets must cross many networks to reach it. Routers forward each packet to the next hop based on routing tables. Inside a single network, protocols such as OSPF and IS-IS compute paths. Between networks, the Border Gateway Protocol, or BGP, exchanges reachability information: each autonomous system announces which address blocks it can deliver to, and neighbors choose paths based on policy as much as distance.
+
+BGP is famously trusting. Networks generally believe announcements from neighbors, which has occasionally caused traffic to be misrouted when a network announced addresses it did not own, by accident or otherwise. Security extensions such as RPKI let address owners cryptographically sign who may announce their blocks, and adoption is steadily improving.
+
+The physical layer underneath is equally important. Most intercontinental traffic travels through fiber-optic cables on the ocean floor, where light pulses carry data at close to the speed of light in glass. That physical limit matters: a signal between continents needs tens of milliseconds no matter how good the software is. Latency, the delay before data starts arriving, is often more noticeable than bandwidth, the amount of data per second. A fast but distant server can feel slower than a modest nearby one.
+
+## TCP and UDP: reliability versus speed
+
+IP moves packets on a best-effort basis. Packets can be lost, duplicated, or reordered, and IP itself does not fix that. Transport protocols add the missing guarantees, or deliberately skip them.
+
+Transmission Control Protocol, or TCP, provides a reliable, ordered stream. Before data flows, the two ends perform a handshake to agree on sequence numbers. Every byte is numbered, the receiver acknowledges what arrived, and lost segments are retransmitted. Flow control prevents a fast sender from overwhelming a slow receiver, and congestion control slows sending when the network appears overloaded, which keeps shared links usable for everyone. Web pages, email, and file transfers traditionally rely on TCP because correctness matters more than shaving milliseconds.
+
+User Datagram Protocol, or UDP, is minimal: it sends independent messages with no handshake, acknowledgment, or retransmission. That sounds worse, but for live voice, video calls, games, and DNS lookups, a late packet is often useless, so skipping recovery is the right trade. Modern protocols build selectively on UDP. QUIC, which powers HTTP/3, adds reliability, encryption, and multiplexing on top of UDP while avoiding some of TCP's delays, especially when switching networks or recovering from loss.
+
+| Protocol | Guarantee | Typical uses | Trade-off |
+| --- | --- | --- | --- |
+| IP | Best-effort packet delivery | Everything | No reliability by itself |
+| TCP | Ordered, reliable stream | Web, email, files | Handshake and retransmission delay |
+| UDP | Unreliable messages | Calls, games, DNS | Application must handle loss |
+| QUIC | Reliable streams over UDP | HTTP/3 | Newer, more complex |
+| TLS | Encryption and authentication | Secure web traffic | Setup cost, mitigated by resumption |
+| HTTP | Request and response semantics | Web pages and APIs | Depends on layers below |
+
+## TLS: privacy and identity
+
+Early web traffic was readable by anyone along the path. Transport Layer Security changed that. When your browser connects to an HTTPS site, it and the server perform a TLS handshake. The server presents a certificate, issued by a certificate authority your device trusts, proving it controls the domain. The two sides negotiate encryption keys, increasingly using ephemeral key exchange so that even if a long-term key leaks later, past sessions remain protected. After the handshake, the conversation is encrypted and tamper-evident.
+
+The padlock in your browser means the connection is encrypted to the domain shown. It does not mean the site is honest, competent, or safe to buy from. That distinction matters: TLS authenticates identity and protects data in transit, but it cannot judge intentions. Certificate expiry and misconfiguration remain common causes of outages, which is why monitoring certificates is standard operational practice.
+
+## HTTP: the language of the web
+
+Hypertext Transfer Protocol defines how browsers and servers exchange resources. A request includes a method such as GET or POST, a path, headers describing the client and acceptable formats, and sometimes a body. The response includes a status code, headers, and usually a body: HTML for a page, JSON for an API, or binary data for an image.
+
+Status codes form a compact vocabulary. Codes in the 200s mean success, 300s mean redirection, 400s mean the client erred, such as 404 for not found, and 500s mean the server failed. Headers carry caching instructions, cookies, content types, and security policies. Caching is crucial: if your browser or an intermediary already holds a fresh copy of a file, it need not cross the network again.
+
+HTTP has evolved through versions. HTTP/1.1 made connections reusable. HTTP/2 multiplexed many requests over one connection and compressed headers. HTTP/3 runs over QUIC to reduce connection setup time and avoid one lost packet stalling unrelated streams. The semantics, methods, status codes, and headers, stayed largely stable while the transport improved underneath, a good example of layered design paying off.
+
+<Callout title="Why layering wins">
+  Each layer solves one problem and trusts the layers below. Wi-Fi can replace Ethernet, and QUIC can replace TCP, without rewriting the web applications above them.
+</Callout>
+
+## CDNs, cloud, and the last mile
+
+Popular content rarely comes from a single origin server. Content delivery networks place copies of files in data centers around the world, often hundreds of locations. DNS or routing directs your request to a nearby cache. If the file is present, it is served locally with low latency. If not, the cache fetches it from the origin, stores it, and serves you. CDNs also absorb traffic spikes and many attacks, spreading load so no single point collapses.
+
+The final stretch to your device, the last mile, may be fiber, cable, DSL, fixed wireless, or mobile radio. Inside your home, Wi-Fi adds its own variables: walls, interference from neighbors, and distance from the access point often explain slowness better than the provider connection itself. When troubleshooting, test wired if possible, compare latency as well as speed, and check whether one device or every device is affected.
+
+Putting it together, a single page load might involve a DNS lookup, a TCP or QUIC connection, a TLS handshake, several HTTP requests for HTML, styles, scripts, fonts, and images, many served from a nearby cache, each response split into packets routed across several networks and reassembled on your device. Browsers parallelize aggressively, reuse connections, and cache aggressively, which is why this elaborate dance still feels instant.
+
+## Frequently asked questions
+
+### Who owns the internet?
+
+Nobody owns the whole. Networks, cables, and data centers have owners, and standards bodies such as the IETF define protocols through open processes. Coordination happens through agreements, not central command.
+
+### Why is latency sometimes more important than speed?
+
+Many interactions need several round trips before content appears. If each trip takes 100 milliseconds, the page feels sluggish even with huge bandwidth. Bringing servers closer, reusing connections, and reducing round trips often help more than raw throughput.
+
+### What happens when an undersea cable breaks?
+
+Traffic reroutes over other cables and paths, often with higher latency. Regions with few cables feel outages more severely, which is why new cable routes are strategically important.
+
+### Is the internet the same as the web?
+
+No. The internet is the underlying network. The web is one service running on it, alongside email, messaging, streaming, games, and countless APIs.
+
+### Why do some sites load instantly while others crawl?
+
+Distance, caching, server capacity, page weight, number of requests, and your local connection all contribute. A lean page served from a nearby cache will beat a heavy page served from another continent almost every time.
+
+## Conclusion
+
+The internet works because simple, layered ideas compose into something greater than their parts. Packets carry data without dedicated circuits. IP addresses identify destinations. DNS translates human names. Routing finds paths across independent networks. TCP and UDP trade reliability against speed. TLS adds privacy and identity. HTTP gives the web its request-and-response grammar, and CDNs shorten the physical distance data must travel.
+
+None of these layers is magic, and each can be understood, measured, and debugged. The next time a page loads, you will know the journey it took. And the next time one fails, you will know where to start looking.
+
+<ToolBox tools={['dns-lookup', 'ssl-checker', 'url-parser', 'meta-tag-generator', 'json-formatter']} />

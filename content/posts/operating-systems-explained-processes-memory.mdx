@@ -1,0 +1,139 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+An operating system is the most consequential program on any computer, and also the one users think about least. When you open a browser, edit a document, and stream music at the same time, none of those applications coordinate with each other. They do not share the CPU politely, agree on who may use which memory, or negotiate access to the disk. The operating system does all of that on their behalf. It is simultaneously a referee, an accountant, a translator, and a bodyguard: it multiplexes hardware among competing programs, gives each program the illusion of owning the machine, and prevents any one of them from crashing or spying on the rest.
+
+This guide explains how operating systems actually work, focusing on the two ideas everything else builds on: **processes**, the units of execution, and **memory management**, the system that gives each process a private, protected view of RAM. Along the way we will cover scheduling, threads, virtual memory, paging, file systems, and the boundary between user space and the kernel.
+
+## What an Operating System Actually Does
+
+Strip away the desktop wallpaper and an OS has four core jobs. First, **resource management**: allocating CPU time, memory, storage, and devices among programs that all want more than exists. Second, **abstraction**: presenting clean interfaces — files instead of disk sectors, sockets instead of network hardware registers, processes instead of raw CPU state. Third, **isolation and protection**: ensuring a buggy or malicious program cannot read another program's memory or monopolise the machine. Fourth, **concurrency**: creating the illusion that dozens or thousands of programs run simultaneously on a handful of CPU cores.
+
+The part of the OS that does this work with full hardware privilege is the **kernel**. Applications run in **user space**, a restricted mode where they cannot touch hardware directly. When an application needs something privileged — reading a file, sending network data, allocating memory — it asks the kernel through a **system call**, a controlled gate between the two worlds. This split is the foundation of modern computer security: the kernel trusts nothing from user space and validates every request.
+
+<Callout title="Kernel space vs. user space">
+A crash in user space kills one application. A crash in kernel space — a kernel panic or blue screen — takes down the whole machine, because the kernel is the referee and there is nobody above it. This is why operating systems are conservative about what runs in the kernel, and why driver bugs are historically the leading cause of system crashes.
+</Callout>
+
+## Processes: Programs in Motion
+
+A program is a passive file on disk: instructions and data. A **process** is a program in execution, with its own memory, open files, and state. Double-clicking an application creates a process; opening the same application twice creates two processes running the same program independently. The kernel tracks each process in a data structure often called a process control block, recording its ID (PID), its memory mappings, its open file descriptors, its scheduling priority, and the saved CPU register state needed to resume it.
+
+At any moment a process is in one of a few states. It may be **running** on a CPU, **ready** and waiting for a CPU, or **blocked** waiting for something slow — disk I/O, network data, a lock, user input. The transitions between these states are the heartbeat of the system. When a running process requests data from disk, the kernel marks it blocked and immediately switches the CPU to another ready process, so the expensive CPU never sits idle waiting for a slow device. This overlap of computation and I/O is why a single-core machine can feel responsive while juggling dozens of tasks.
+
+Processes are created by the OS itself: Unix uses `fork()` to clone and `exec()` to load a new program; Windows uses `CreateProcess`. Either way, the new process gets a fresh, isolated address space.
+
+## Threads and Concurrency Within a Process
+
+A process contains at least one **thread**, the actual sequence of instructions being executed. Threads within a process share the same memory and open files, but each has its own stack and register state. That sharing makes threads cheap to create and fast to communicate through — they can simply read and write shared variables — but it also makes them dangerous. Two threads updating the same variable without coordination produce **race conditions**: bugs that appear intermittently, depend on timing, and vanish under a debugger.
+
+Synchronisation tools — mutexes, semaphores, condition variables — tame these races, but misuse creates **deadlock**, where threads wait on each other forever. Modern practice often avoids shared-memory threading in favour of message passing or async/await models.
+
+The table below summarises the key distinctions:
+
+| Concept | Own memory? | Creation cost | Communication | Crash impact |
+| --- | --- | --- | --- | --- |
+| Process | Yes, isolated | Higher | Pipes, sockets, shared memory (explicit) | Isolated to that process |
+| Thread | No, shares process memory | Low | Shared variables (fast, risky) | Can crash whole process |
+| Kernel thread | Kernel memory | Low | Kernel data structures | Can crash the system |
+
+## CPU Scheduling: Who Runs Next?
+
+With more ready processes than cores, the kernel's **scheduler** constantly decides who runs and for how long. Each process gets a time slice (quantum), typically a few milliseconds. When the slice expires, a timer interrupt forces a **context switch**: the kernel saves the current process's registers, picks the next process, restores its registers, and resumes it. Context switches are pure overhead — microseconds of bookkeeping — so slices that are too short waste CPU, while slices that are too long make the system feel sluggish.
+
+Scheduling policy trades throughput against latency and fairness. Interactive workloads need instant wake-ups; batch workloads want long uninterrupted runs. Modern schedulers such as Linux's EEVDF track CPU received relative to each task's weight and favour whoever has received least, balancing responsiveness with fairness.
+
+You can observe your own system's behaviour from the shell:
+
+```bash
+# Top processes by CPU and memory use
+ps aux --sort=-%cpu | head -n 10
+
+# Live view of load, tasks, and memory
+top
+
+# Per-process memory detail (Linux)
+cat /proc/<pid>/status | grep -E 'VmRSS|VmSize|Threads'
+```
+
+The load average shown by `top` — three numbers for 1, 5, and 15 minutes — counts processes that are running or waiting for CPU or uninterruptible I/O. On an 8-core machine, a load of 8 means full utilisation; a load of 24 means serious queueing.
+
+## Virtual Memory: The Great Illusion
+
+Perhaps the OS's most elegant trick is **virtual memory**. Each process believes it owns a large, contiguous, private address space starting near zero. In reality, physical RAM is shared, fragmented, and far smaller than the sum of what processes think they have. The kernel, working with hardware called the **memory management unit (MMU)**, translates every virtual address a process uses into a physical address in RAM. The process never sees physical addresses at all.
+
+This illusion buys four things. **Isolation**: a process literally cannot address another process's memory, because no translation exists for it. **Simplicity**: programs and compilers can assume a clean, standard memory layout. **Overcommitment**: the total virtual memory of all processes can exceed physical RAM, because most of it is untouched or idle at any moment. **Sharing**: multiple processes can map the same physical pages — shared libraries are loaded once and mapped into every process that uses them, and after `fork()`, parent and child share pages copy-on-write until one of them modifies a page.
+
+A process address space holds read-only code, global data, a heap growing upward, mapped libraries, and a stack growing downward. Touching unmapped space between them is the famous segmentation fault.
+
+## Paging, Page Faults, and Swapping
+
+Translation happens in fixed-size chunks called **pages**, commonly 4 KB. The kernel maintains a **page table** per process mapping virtual pages to physical frames, and the CPU caches recent translations in a translation lookaside buffer (TLB) so most accesses cost no extra memory lookups. Each page table entry carries permission bits — readable, writable, executable — which is how the OS enforces that code cannot be modified and data cannot be executed, a key defence against exploits.
+
+When a process touches a virtual page with no valid mapping, the CPU raises a **page fault** and the kernel takes over. Many faults are routine and invisible: the page may need to be loaded from a file (demand paging — the OS loads program code only when first executed), allocated fresh, or copied due to copy-on-write. The kernel fixes the mapping and resumes the process, which never knows anything happened. A fault on an address that should not exist at all is the fatal kind, delivered to the process as SIGSEGV.
+
+When physical RAM runs short, the kernel reclaims pages. Clean pages backed by files can simply be dropped and re-read later. Dirty anonymous pages must be written to **swap** space on disk first. Which pages to evict is decided by approximation of least-recently-used order, tracked via accessed bits in page table entries. If the working set of all processes genuinely exceeds RAM, the system **thrashes**: it spends more time paging than executing, and performance falls off a cliff. Adding RAM, or reducing memory pressure, is the only real cure — swap on a fast SSD softens the cliff but does not remove it.
+
+<Callout title="Why free RAM looks wasted">
+On a healthy Linux or Windows system, almost all RAM appears "used" — mostly as page cache holding copies of file data. That is deliberate: idle RAM does nothing, while cached files make future reads instant. The kernel instantly reclaims cache when applications need memory, so judge memory pressure by swap activity and available memory, not by the "free" number.
+</Callout>
+
+## Files, Devices, and the Rest of the Kernel
+
+The kernel also provides the file system — journaling metadata so power failures do not corrupt volumes, caching aggressively, offering snapshots — plus device drivers and the networking stack. The pattern repeats everywhere: hardware complexity below, a clean safe abstraction above.
+
+## A Small Experiment: Watching Processes and Memory
+
+The concepts above become concrete when you watch them. This Python program allocates memory gradually and reports its own resident set size — the physical RAM it actually occupies:
+
+```python
+import os, resource, time
+
+def rss_mb():
+    # ru_maxrss is in kilobytes on Linux
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+
+blocks = []
+for i in range(5):
+    # Allocate ~50 MB and touch every page so it becomes resident
+    block = bytearray(50 * 1024 * 1024)
+    for offset in range(0, len(block), 4096):
+        block[offset] = 1
+    blocks.append(block)
+    print(f"after block {i + 1}: peak RSS = {rss_mb():.0f} MB")
+    time.sleep(0.5)
+```
+
+Note the "touch every page" loop: allocating virtual memory alone often consumes no physical RAM, thanks to demand paging and overcommitment. That is why resident size (RSS), not virtual size, is the number that matters for capacity planning.
+
+<Callout title="Containers are not virtual machines">
+Docker-style containers feel like lightweight machines, but they run on the host kernel directly. The OS provides the isolation through namespaces (private views of processes, network, mounts) and cgroups (CPU and memory limits). A virtual machine, by contrast, runs a whole second kernel on virtualised hardware. Containers start in milliseconds precisely because there is no second operating system to boot.
+</Callout>
+
+## Frequently Asked Questions
+
+### What is the difference between a process and a program?
+
+A program is a static file of instructions and data on disk. A process is a running instance of a program, with its own memory, state, and resources. One program can back many simultaneous processes, each independent of the others.
+
+### Why does my computer slow down when RAM fills up?
+
+Once the combined working set of your programs exceeds physical RAM, the kernel must constantly evict pages to swap and fault them back in. Disk access is orders of magnitude slower than RAM, so the system spends its time shuffling pages instead of doing work — thrashing. Closing applications or adding RAM addresses the root cause.
+
+### What actually happens during a context switch?
+
+A timer interrupt or system call transfers control to the kernel, which saves the current thread's registers and program counter, selects the next thread to run, restores its saved state, switches page tables if the process changed, and resumes execution. The switch itself takes microseconds, but it also pollutes CPU caches, which is the larger hidden cost.
+
+### Is virtual memory the same as swap?
+
+No. Virtual memory is the address-translation system that gives each process a private address space; it is always active. Swap is one backing store the kernel may use for evicted pages. A system with no swap still uses virtual memory fully — it simply cannot overcommit anonymous memory as far.
+
+### How does the OS protect processes from each other?
+
+Through the MMU and privilege levels. Each process's page table only maps its own pages, with permission bits, and user-space code cannot execute privileged instructions or touch kernel memory. Any attempt faults into the kernel, which terminates the offending process rather than letting it proceed.
+
+## Conclusion
+
+An operating system is best understood as a set of powerful illusions, carefully maintained. Processes make it seem as though every program owns the CPU. Virtual memory makes it seem as though every program owns all of RAM. Files make storage seem like a tidy hierarchy of named documents rather than sectors on a device. Beneath each illusion sits real machinery — scheduling, page tables, context switches, interrupts — trading a little overhead for enormous gains in safety, simplicity, and utilisation. Once you see the machinery, everyday phenomena stop being mysterious: why a hung app does not hang the machine, why "free" memory is a misleading metric, why adding RAM fixes thrashing, and why the same program can run a hundred times at once. That mental model is foundational for everything else in computing, from databases to cloud infrastructure.
+
+<ToolBox tools={['data-size-converter', 'pdf-to-text', 'find-and-replace', 'slug-generator', 'grammar-checker']} />

@@ -1,0 +1,150 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+Almost every application eventually needs to remember things reliably: users, orders, messages, payments, sensor readings. The database you choose shapes how your application is modelled, how it scales, how it fails, and how painful change will be two years from now. For decades the default answer was a relational database queried with SQL. Then the web's scale produced a family of alternatives collectively labelled NoSQL — document stores, key-value stores, wide-column stores, and graph databases — each trading some of the relational model's guarantees for flexibility or horizontal scalability.
+
+The SQL-versus-NoSQL debate is often framed as a contest with a winner. It is not. It is a set of engineering trade-offs about data shape, consistency, query patterns, and growth. This guide explains what each model actually is, how they differ under the hood, and how to choose — including the increasingly common answer of using both.
+
+## What a Relational Database Is
+
+A relational database stores data in **tables**: rows representing entities, columns representing attributes, with a declared schema defining types and constraints. Relationships are expressed through keys. A primary key uniquely identifies each row; a foreign key references a row in another table, and the database enforces that the reference is valid. This model, formalised by Edgar Codd in 1970, separates the logical description of data from its physical storage, and lets you query by declaring *what* you want rather than *how* to fetch it.
+
+SQL is that declarative language. A single query can join several tables, filter, aggregate, and sort, while the database's query planner decides the execution strategy — which indexes to use, in what order to join, whether to hash or merge. When data volumes grow, that planner, plus well-chosen indexes, is doing enormous work on your behalf.
+
+```sql
+-- Orders with customer names, totals, newest first
+SELECT o.id,
+       c.name,
+       SUM(oi.quantity * oi.unit_price) AS total,
+       o.created_at
+FROM orders o
+JOIN customers c      ON c.id = o.customer_id
+JOIN order_items oi   ON oi.order_id = o.id
+WHERE o.status = 'paid'
+GROUP BY o.id, c.name, o.created_at
+ORDER BY o.created_at DESC
+LIMIT 50;
+```
+
+The other pillar is **transactions** with ACID guarantees: atomicity (all changes happen or none), consistency (constraints always hold), isolation (concurrent transactions do not interfere), and durability (committed data survives crashes). If a bank transfer debits one account, it must credit the other; ACID is what makes that promise enforceable by the database rather than by hopeful application code. PostgreSQL, MySQL, SQLite, SQL Server, and Oracle are the major implementations, with PostgreSQL the most common default for new applications today.
+
+## The NoSQL Families
+
+"NoSQL" is an umbrella, not a technology. Four families cover most of the landscape.
+
+**Document databases** (MongoDB, CouchDB, Firestore) store JSON-like documents. A document can nest objects and arrays, so an order with its line items can live in one record, fetched in one read. Schema is flexible: documents in a collection may have different fields, which suits evolving or heterogeneous data.
+
+**Key-value stores** (Redis, DynamoDB in its simplest mode, Riak) map a key to an opaque value. They are extremely fast and scale horizontally with ease, at the cost of only supporting lookup by key. Redis additionally offers rich value types — lists, sets, sorted sets, hashes — making it a favourite for caching, sessions, queues, and leaderboards.
+
+**Wide-column stores** (Cassandra, HBase, ScyllaDB) organise data by partition key across many machines, optimised for massive write throughput and time-series-style workloads. You model tables around specific queries, duplicating data as needed, because joins and ad-hoc queries are not the point.
+
+**Graph databases** (Neo4j, Amazon Neptune) store nodes and edges as first-class citizens. Queries that traverse relationships — friends of friends, fraud rings, recommendation paths, dependency chains — are natural and fast, where the equivalent SQL self-joins become unwieldy.
+
+```javascript
+// MongoDB: one document holds the whole aggregate
+db.orders.insertOne({
+  _id: ObjectId("665f..."),
+  customer: { id: 42, name: "Ayesha Rahman" },
+  items: [
+    { sku: "KB-104", quantity: 1, unitPrice: 79.0 },
+    { sku: "MS-220", quantity: 2, unitPrice: 25.5 }
+  ],
+  status: "paid",
+  createdAt: new Date()
+});
+
+// Fetch it back in a single read — no joins
+db.orders.find({ status: "paid" }).sort({ createdAt: -1 }).limit(50);
+```
+
+## Head-to-Head Comparison
+
+| Dimension | Relational (SQL) | NoSQL |
+| --- | --- | --- |
+| Data model | Tables, rows, fixed schema | Documents, key-value, wide-column, graph |
+| Schema change | Migrations; enforced everywhere | Flexible; enforced in application code |
+| Relationships | Joins, foreign keys | Embedding, duplication, or graph edges |
+| Consistency | Strong, ACID transactions | Often eventual; varies by system and setting |
+| Scaling | Vertical first; read replicas; sharding is hard | Horizontal by design in most systems |
+| Querying | Ad-hoc, declarative, planner-optimised | Optimised for known access patterns |
+| Best at | Complex queries, integrity, reporting | Huge scale, flexible shape, high write rates |
+
+The deepest difference is where complexity lives. Relational databases push complexity into the database: schema, constraints, joins, transactions. NoSQL systems push it into the application: you denormalise data, maintain duplicated copies, and handle consistency yourself. Neither is free; you are choosing who does the work and when.
+
+<Callout title="Schema-on-write vs. schema-on-read">
+SQL databases enforce structure when data is written, so every reader can trust the shape. Document stores typically enforce structure when data is read, so writers are free but every reader must handle missing or differently-shaped fields. Flexibility does not remove the schema — it moves it into your code, where it is easier to change and easier to break.
+</Callout>
+
+## Consistency, CAP, and What "Eventual" Means
+
+Distributed databases face a hard constraint described by the **CAP theorem**: when a network partition occurs, a system must choose between consistency (every read sees the latest write) and availability (every request gets a response). Single-node relational databases sidestep this by not being distributed; clustered ones generally choose consistency. Many NoSQL systems choose availability and offer **eventual consistency**: replicas converge over time, but a read immediately after a write may return stale data.
+
+Eventual consistency is acceptable for a like counter or a product catalogue. It is dangerous for inventory, balances, or uniqueness constraints like usernames. Modern systems blur the line: MongoDB supports multi-document ACID transactions, DynamoDB offers strongly consistent reads and transactions, and distributed SQL databases such as CockroachDB and Spanner provide relational semantics across regions. The practical question is no longer "SQL or NoSQL?" but "what consistency does this specific operation need, and what does it cost?"
+
+## Indexing: The Performance Lever in Both Worlds
+
+Whatever the model, performance lives and dies by indexes. An index is a sorted auxiliary structure — usually a B-tree in relational systems — that turns a full scan into a logarithmic lookup, at the cost of storage and slower writes. The same idea appears everywhere: MongoDB indexes fields, Cassandra's partition key determines data placement, Redis sorted sets are effectively indexes with scores.
+
+Two habits separate fast systems from slow ones. First, index for your actual queries: composite indexes should match the columns you filter and sort by, in order. Second, verify with the database's own tools rather than guessing:
+
+```sql
+-- See how PostgreSQL plans to execute a query
+EXPLAIN ANALYZE
+SELECT * FROM orders
+WHERE customer_id = 42 AND status = 'paid'
+ORDER BY created_at DESC;
+
+-- The index this query wants
+CREATE INDEX idx_orders_customer_status_date
+    ON orders (customer_id, status, created_at DESC);
+```
+
+A sequential scan on a large table in `EXPLAIN` output, where you expected an index scan, is one of the most common and fixable production performance problems.
+
+<Callout title="Normalise first, denormalise on evidence">
+Relational design starts normalised — each fact stored once — because duplication creates update anomalies. Denormalise (duplicate data for read speed) only when measurements show a specific query needs it, and document how the copies stay in sync. In NoSQL modelling the order reverses: you design around queries first and accept duplication from the start. Knowing which game you are playing prevents the worst of both.
+</Callout>
+
+## Scaling: Vertical, Horizontal, and the Honest Numbers
+
+Relational databases scale **vertically** — a bigger machine — further than most people expect. A modern server with fast NVMe storage and ample RAM can handle tens of thousands of transactions per second and terabytes of data. Read replicas offload reporting and read-heavy traffic. Sharding a relational database across machines is possible but sacrifices cross-shard joins and transactions, which is precisely the complexity NoSQL systems were built to manage.
+
+NoSQL systems scale **horizontally** by partitioning data across nodes from the start, which is why they dominate use cases like global session stores, IoT telemetry, and social feeds. The cost is operational and modelling complexity that only pays off at genuine scale. The honest sequence for most products is: start with PostgreSQL (or SQLite for embedded and small deployments), add indexes and caching, add read replicas, and reach for specialised stores for specific workloads that outgrow it. Premature distribution is one of the most expensive mistakes in system design, because you pay its costs immediately for benefits that may never arrive.
+
+## Choosing: A Decision Framework
+
+Ask five questions about your workload. **How structured is the data?** Uniform records with clear relationships favour SQL; heterogeneous, rapidly evolving documents favour a document store. **How do you query it?** Ad-hoc questions, reporting, and joins favour SQL; a small set of known access patterns at huge volume favours NoSQL. **What consistency is required?** Money, inventory, and uniqueness demand strong guarantees; feeds and counters tolerate eventual consistency. **How large will it get, really?** Be honest about orders of magnitude, not aspirations. **What does your team know?** A database your team can operate, back up, and debug at 3 a.m. beats a theoretically superior one they cannot.
+
+Many mature systems end up **polyglot**: PostgreSQL as the system of record, Redis for cache and sessions, a search engine for full-text, and perhaps a wide-column store for event history. Each store does what it is best at, with the relational database holding the data whose integrity matters most.
+
+<Callout title="The boring choice is usually the right first choice">
+For a new application with unknown scale, a single well-indexed PostgreSQL database, regular backups, and connection pooling will carry you remarkably far — often to millions of users. Add specialised databases when a measured bottleneck demands one, not when a blog post suggests you might someday need it. Complexity you defer is complexity you may never have to pay for.
+</Callout>
+
+## Frequently Asked Questions
+
+### Is NoSQL faster than SQL?
+
+Not inherently. For lookup by key at massive scale, key-value stores are extremely fast. For complex queries over related data, a relational database with good indexes is often faster because the planner optimises execution and joins happen next to the data. Speed depends on the workload and the data model fit, not the label.
+
+### Can I use JSON inside a relational database?
+
+Yes. PostgreSQL's JSONB type stores JSON documents with indexing support, letting you combine relational structure for core fields with document flexibility for variable attributes. This hybrid approach removes much of the historical motivation for a separate document database.
+
+### When does eventual consistency actually bite?
+
+When users read their own writes — posting a comment and not seeing it, updating a profile and seeing the old version — or when two writers race on the same value, such as stock counts. Mitigations include read-your-writes consistency settings, versioning, and designing operations to be commutative where possible.
+
+### How hard is it to migrate between the two?
+
+Migrating is rarely about moving bytes; it is about re-modelling data and rewriting queries and consistency assumptions. Moving from SQL to NoSQL means denormalising and duplicating; moving back means reconstructing relationships and cleaning inconsistent duplicates. Both are doable, neither is trivial, which is why the initial choice deserves thought.
+
+### What about SQLite — is it a real database?
+
+Absolutely. SQLite is a full ACID relational database in a single file, the most widely deployed database in the world, ideal for embedded use, desktop and mobile apps, and surprisingly capable for small-to-medium web workloads. Its limits are concurrent writers and multi-server access, not correctness.
+
+## Conclusion
+
+SQL and NoSQL are not rivals for a crown; they are different answers to the question of where complexity should live. Relational databases offer enforced structure, declarative querying, joins, and ACID transactions, and they scale further than folklore suggests. NoSQL families offer flexible schemas and horizontal scale for workloads whose shape or volume breaks the relational mould, at the price of application-managed consistency and query-driven modelling. Choose by examining your data's structure, your access patterns, your consistency needs, and your honest scale — then measure, and let specialised stores earn their place alongside a solid relational core. The best database architecture is the simplest one that keeps your data correct and your queries fast.
+
+<ToolBox tools={['json-formatter', 'data-size-converter', 'text-diff', 'case-converter', 'slug-generator']} />

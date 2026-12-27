@@ -1,0 +1,134 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Large Language Models Work: From Tokens to Reasoning
+
+Large language models, usually shortened to LLMs, now draft emails, write code, summarize research, translate documents, and hold conversations that can feel remarkably human. Yet beneath the fluent surface sits a surprisingly mechanical system. An LLM does not retrieve sentences from a giant library, and it does not think in the way a person thinks. At its core, it repeatedly predicts what piece of text is most likely to come next, given everything that came before. The astonishing part is how much useful behavior emerges when that simple prediction task is trained at enormous scale on high-quality data, with an architecture designed to model relationships between words, ideas, and patterns across long contexts.
+
+This guide explains how large language models actually work, from tokenization and embeddings to transformers, training, fine-tuning, inference, context windows, retrieval, and evaluation. It also explains why models hallucinate, why prompting matters, and how to use these systems responsibly in software and research.
+
+## The core idea: predicting the next token
+
+A language model assigns probabilities to possible continuations of a sequence. If the input is "The capital of France is," a good model should assign a high probability to " Paris" and much lower probabilities to unrelated words. Training adjusts billions of numerical parameters so that, across trillions of examples, the model's predictions match real text as closely as possible.
+
+That objective sounds narrow, but it is powerful. To predict the next word in a physics explanation, a legal contract, a Python function, or a historical essay, the model must internalize grammar, facts, styles, reasoning patterns, and relationships between concepts. Prediction becomes a proxy task that forces the system to learn a compressed model of the data it has seen. The model is not explicitly programmed with rules for every domain. Instead, those regularities are encoded in its weights during training.
+
+<Callout title="The one-sentence summary">
+  A large language model is a neural network trained to predict the next token, and its apparent intelligence comes from the patterns, knowledge, and procedures compressed into its parameters while learning that task at scale.
+</Callout>
+
+## Tokens: how text becomes numbers
+
+Neural networks operate on numbers, not raw letters. The first step is therefore tokenization: splitting text into units called tokens. A token may be a whole word, part of a word, a punctuation mark, a number chunk, or a piece of code. Common words often become one token, while rare words are split into smaller pieces. For example, an uncommon technical term might be represented by several subword tokens, allowing the model to handle words it never saw as complete units during training.
+
+Modern tokenizers, such as byte-pair encoding and related algorithms, learn frequent character sequences from data. This balances vocabulary size against sequence length. A vocabulary might contain tens or hundreds of thousands of tokens. Each token receives an integer ID, and that ID is converted into a vector of numbers called an embedding. Embeddings place tokens in a high-dimensional space where related meanings and usages tend to lie near one another. The word "king" and the word "queen" are not stored as dictionary definitions; their relationship is reflected in geometry learned from context.
+
+## Embeddings and position
+
+An embedding alone tells the model what a token is, but not where it occurs. "Dog bites man" and "man bites dog" contain similar tokens with very different meanings. Transformers therefore add positional information. Early models used sinusoidal position encodings or learned position embeddings. Many modern systems use rotary position embeddings, often called RoPE, which encode relative position by rotating parts of the query and key vectors. This helps the model understand distance and order while generalizing across sequence lengths.
+
+As data passes through the network, each token representation is repeatedly updated. It stops being merely the embedding of a word and becomes a contextual representation: a vector summarizing that token's role in the current sentence, document, program, or conversation. This is why the same word can be interpreted differently in "river bank," "bank account," and "bank the aircraft." Context changes the representation.
+
+## The transformer architecture
+
+Almost every modern LLM is based on the transformer architecture introduced in the 2017 paper "Attention Is All You Need." A transformer consists of many stacked layers. Each layer contains an attention mechanism and a feed-forward network, surrounded by residual connections and normalization. Large models may have dozens or more than a hundred layers, with hidden dimensions measured in thousands.
+
+The key innovation is self-attention. For each token, the model computes three vectors: a query, a key, and a value. The query represents what the token is looking for. Keys represent what other tokens offer. Values carry the information that will be passed along if a token is attended to. Attention scores are calculated by comparing queries with keys, scaling the results, and applying a softmax function so the weights sum to one. The output is a weighted mixture of value vectors.
+
+In plain language, attention lets every token look at other tokens and decide which ones matter. In the sentence "The trophy did not fit in the suitcase because it was too big," attention can help resolve what "it" refers to. In code, attention can connect a variable use to its declaration many lines earlier. In a long report, it can connect a conclusion to evidence introduced pages before.
+
+| Component | What it does | Why it matters |
+| --- | --- | --- |
+| Tokenizer | Converts text into token IDs | Defines the units the model can see |
+| Embeddings | Converts IDs into vectors | Encodes learned meaning and usage |
+| Positional encoding | Adds order information | Distinguishes sequences with the same words |
+| Self-attention | Mixes information across tokens | Captures context and long-range dependencies |
+| Feed-forward layers | Transforms each representation | Stores patterns and performs computation |
+| Output head | Scores every vocabulary token | Produces probabilities for the next token |
+
+## Pre-training: learning from vast text
+
+Pre-training is the first and most expensive stage. The model reads enormous collections of text and code and learns to predict masked or next tokens. Most generative LLMs use causal language modeling: given previous tokens, predict the next one. The correct token is known from the training document, so no human labeling is required for each example. This self-supervised setup makes it possible to train on trillions of tokens.
+
+During training, the model makes a prediction, compares it with the actual next token using a loss function, and updates its parameters through backpropagation and gradient descent. One update is tiny. Billions or trillions of updates, distributed across specialized accelerators, gradually shape the network into a system that models language and many domains expressed in language.
+
+<Callout title="Scale is not magic">
+  Larger models often perform better, but scale works because it is combined with data, architecture, optimization, and evaluation. A poorly trained large model can be worse than a smaller model trained on cleaner, better-matched data.
+</Callout>
+
+## From base model to assistant
+
+A pre-trained base model is good at continuing text, but it may not naturally behave like a helpful assistant. Ask it a question and it might continue with more questions, imitate a forum thread, or produce an answer in an unexpected format. Additional training stages shape behavior.
+
+Supervised fine-tuning uses examples of instructions and desired responses. Human-written or carefully generated demonstrations teach the model to answer questions, follow formats, refuse certain requests, and adopt a helpful tone. Preference training then compares multiple possible responses and adjusts the model toward those judged better. Methods in this family include reinforcement learning from human feedback and direct preference optimization. The goal is not simply to make text more probable in general, but to make responses more useful, accurate, safe, and aligned with instructions.
+
+## Inference: generating one token at a time
+
+When you use an LLM, the process is called inference. Your prompt is tokenized, passed through the network, and the model produces a probability distribution over the next token. A decoding strategy selects one token, appends it to the sequence, and repeats the process. Generation is therefore sequential, even though modern hardware and caching make it fast.
+
+Temperature controls randomness. Low temperature makes the model choose highly probable tokens, which is useful for extraction, classification, and code that must be deterministic. Higher temperature flattens the distribution and increases variety, which can help brainstorming but also raises the risk of errors. Top-p and top-k sampling restrict choices to a subset of plausible tokens. These settings do not change what the model knows; they change how it samples from its predictions.
+
+## Context windows and their limits
+
+The context window is the maximum number of tokens the model can consider at once, including the prompt and generated output. Early models handled only a few thousand tokens. Modern systems may handle hundreds of thousands or more. A larger window allows whole codebases, contracts, or research collections to be placed in context, but it does not guarantee perfect use of every detail.
+
+Models can be better at using information near the beginning or end of a long prompt than information buried in the middle. Attention becomes more expensive as context grows, and irrelevant material can distract the model. Good prompt design therefore still matters: provide the relevant evidence, label sections clearly, state the task precisely, and ask for a format that makes verification easy.
+
+## Why LLMs hallucinate
+
+Hallucination occurs when a model produces fluent but false or unsupported content. This follows naturally from the training objective. The model is optimized to produce plausible continuations, not to attach a verified citation to every claim. When knowledge is incomplete, ambiguous, or weakly represented, it may fill gaps with patterns that sound right.
+
+Hallucinations are especially likely when a question asks for obscure facts, precise numbers, recent events beyond training, or references that must be exact. They can also occur in reasoning: a model may take a wrong step early and then continue consistently from that mistake. Confidence in tone is not evidence of correctness.
+
+Several techniques reduce risk. Retrieval-augmented generation, or RAG, searches trusted documents and places relevant passages in the prompt so the model can answer from supplied evidence. Tool use lets the model call calculators, databases, search engines, or code execution instead of guessing. Structured outputs and validation can catch malformed data. Human review remains essential for medical, legal, financial, safety-critical, or otherwise high-stakes decisions.
+
+## Reasoning, chain-of-thought, and tools
+
+Modern LLMs can solve multi-step problems by generating intermediate reasoning before a final answer. This works because each generated token becomes part of the context for the next step, effectively giving the model more computation and a scratchpad. Breaking a problem into steps often improves accuracy in mathematics, planning, and code debugging.
+
+## Evaluating an LLM
+
+Benchmarks are useful but incomplete. A model may score well on multiple-choice questions yet fail on your documents, your coding style, or your users' language. Serious evaluation starts with tasks that resemble real use. Measure accuracy, completeness, latency, cost, refusal behavior, and failure modes. Keep a fixed test set, inspect errors manually, and re-run evaluations whenever the model, prompt, retrieval index, or decoding settings change.
+
+Important evaluation questions include:
+
+- Does the model answer from the provided evidence or invent details?
+- How does it behave when the answer is unknown?
+- Are outputs stable across reasonable prompt variations?
+- Does it follow format constraints exactly enough for downstream software?
+- What are the worst failures, not just the average score?
+- How much does each successful task cost in time, tokens, and human review?
+
+<Callout title="Practical rule">
+  Use LLMs where generation, summarization, transformation, and drafting are valuable, and pair them with retrieval, tools, tests, or human review wherever correctness must be proven rather than merely sounded out.
+</Callout>
+
+## Frequently asked questions
+
+### Do large language models understand language?
+
+They model language extremely well and can perform tasks that require abstraction, analogy, and inference. Whether that counts as understanding depends on your definition. For practical purposes, it is safer to judge specific capabilities through testing than to assume human-like comprehension.
+
+### Why do LLMs give different answers to the same prompt?
+
+Sampling introduces randomness unless temperature is set very low, and even then system changes, context differences, or hardware nondeterminism can alter outputs. Different wording also changes the token sequence and therefore the prediction problem.
+
+### What is the difference between training and inference?
+
+Training updates model parameters using data. Inference uses the trained parameters to generate outputs for new prompts. Fine-tuning is additional training; prompting and retrieval change the input without changing the underlying weights.
+
+### Can an LLM learn from my conversation automatically?
+
+Usually not in the sense of updating its core weights during a chat. Products may store history, preferences, or summaries and include them in future context, but that is application memory rather than immediate retraining.
+
+### Why does more context not always mean better answers?
+
+Long context can contain distractors, contradictions, and irrelevant detail. Attention and retrieval must still find the right evidence. Clear structure and relevant excerpts often beat dumping everything into the prompt.
+
+## Conclusion
+
+Large language models work by turning text into tokens, tokens into vectors, and vectors into context-aware predictions through many layers of attention and feed-forward computation. Pre-training teaches broad patterns from vast data. Fine-tuning and preference training shape those patterns into assistant behavior. Inference generates text one token at a time, guided by decoding settings and whatever evidence fits in the context window.
+
+Their strengths and weaknesses come from the same source. Because they learn compressed patterns of language and knowledge, they can draft, explain, translate, code, and reason with remarkable flexibility. Because they predict plausible continuations rather than consult a perfect record of truth, they can also be confidently wrong. The best way to use them is neither blind trust nor dismissal. It is informed engineering: clear prompts, good data, retrieval, tools, evaluation, and human judgment where the stakes demand it.
+
+<ToolBox tools={['json-formatter', 'word-counter', 'text-diff', 'slug-generator', 'meta-tag-generator']} />

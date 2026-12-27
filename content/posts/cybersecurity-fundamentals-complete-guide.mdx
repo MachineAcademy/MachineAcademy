@@ -1,0 +1,132 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# Cybersecurity Fundamentals: A Complete Guide for Everyone
+
+Cybersecurity can sound like a field reserved for specialists in dark rooms, but its fundamentals protect everyone who uses email, banks online, runs a business, or writes software. Attackers rarely defeat strong mathematics. They exploit reused passwords, unpatched software, misconfigured cloud storage, hurried employees, and systems that trust too much. The encouraging news is that a manageable set of principles and habits prevents the large majority of real-world harm.
+
+This guide explains the core concepts clearly: the CIA triad, threats and vulnerabilities, authentication, encryption, network security, application security, phishing and social engineering, backups, incident response, and a practical checklist for individuals and teams. Whether you are a student, a developer, or a small business owner, these fundamentals are the ground everything else stands on.
+
+## The CIA triad: what security protects
+
+Security goals are usually summarized as confidentiality, integrity, and availability. Confidentiality means information is accessible only to those authorized to see it. Integrity means data and systems are accurate and unaltered except through legitimate changes. Availability means authorized users can reach systems and data when they need them.
+
+Every incident damages at least one of these. A leaked customer database breaks confidentiality. A defaced website or silently modified invoice breaks integrity. Ransomware that encrypts your files breaks availability, and often confidentiality too when attackers threaten to publish stolen data. Framing problems this way helps prioritize: a public marketing page needs availability and integrity most, while medical records demand confidentiality above all.
+
+Two related ideas complete the picture. Authentication proves who you are. Authorization decides what you may do. Auditing records what happened. Many breaches involve valid credentials used in unauthorized ways, which is why proving identity is only the first step; limiting permissions and logging activity matter just as much.
+
+<Callout title="Security is risk management">
+  Perfect security does not exist. The goal is to reduce risk to an acceptable level for the value of what you protect, balancing cost, usability, and the likelihood and impact of attacks.
+</Callout>
+
+## Threats, vulnerabilities, and risk
+
+A vulnerability is a weakness: an unpatched server, a weak password policy, an exposed database. A threat is something that could exploit it: a criminal group, a malicious insider, malware, even a flood. Risk combines the likelihood of exploitation with the impact if it succeeds. A critical flaw in an isolated test system may matter less than a moderate flaw in your payment system.
+
+Common threat categories include malware such as viruses, worms, trojans, spyware, and ransomware; phishing and social engineering that manipulate people; credential attacks such as brute force and credential stuffing, where leaked passwords from one site are tried on others; denial-of-service attacks that overwhelm availability; supply-chain attacks that compromise trusted software or vendors; and insider misuse, whether malicious or careless.
+
+Understanding attacker economics helps defense. Most attacks are opportunistic and automated, scanning the whole internet for known weaknesses. You do not need to outrun a determined nation-state to be safe from the common case. You need to not be the easiest target: patch promptly, require strong authentication, and close obvious exposures. Targeted attackers exist, but raising the cost of attack still changes their calculation.
+
+## Authentication: proving who you are
+
+Passwords remain everywhere, so handling them well matters. Length beats complexity theater: a long passphrase of several random words is both stronger and easier to remember than a short string of symbols. Every account needs a unique password, because breaches at one service feed credential stuffing at others. A password manager makes uniqueness practical by generating and storing strong random passwords, leaving you to protect one master passphrase.
+
+Multi-factor authentication, or MFA, adds a second proof beyond the password: an authenticator app code, a hardware security key, or a passkey. Passkeys, built on public-key cryptography, are phishing-resistant because the credential is bound to the real site's domain; a lookalike page cannot replay it. Hardware keys offer similar strength. App-based codes are weaker than passkeys but vastly better than passwords alone. SMS codes are the weakest second factor, vulnerable to SIM swapping, yet still better than nothing when alternatives are unavailable.
+
+For organizations, single sign-on with enforced MFA, rapid deprovisioning when people leave, and alerts on impossible travel or unusual sign-in patterns prevent many account takeovers. Sessions deserve attention too: stolen session tokens bypass passwords and MFA alike, so short session lifetimes for sensitive actions, device binding where available, and the ability to revoke sessions are important controls.
+
+## Encryption: protecting data in transit and at rest
+
+Encryption transforms readable data into ciphertext that only key holders can reverse. Symmetric encryption uses one shared key and is fast, suitable for bulk data. Asymmetric encryption uses a public and private key pair, enabling key exchange, digital signatures, and certificates. Real systems combine them: asymmetric methods establish trust and exchange a session key, then symmetric encryption carries the conversation.
+
+Transport Layer Security, the technology behind HTTPS, protects data in transit between browser and server, verifying the server's identity through certificates. Encryption at rest protects stored data on disks and in databases, so a stolen drive or snapshot does not immediately expose contents. End-to-end encryption goes further: only the communicating endpoints hold keys, so even the service provider cannot read messages.
+
+Encryption is not a complete solution. It does not protect data on a compromised device, stop an authorized user from misusing access, or help if keys are stored beside the data they protect. Key management, deciding who holds keys, how they rotate, and how they are recovered, is where many real systems succeed or fail. Use well-reviewed libraries and standard protocols; never invent your own cryptography.
+
+| Control | Protects against | Key practice |
+| --- | --- | --- |
+| Unique passwords plus manager | Credential stuffing | Long passphrases, no reuse |
+| MFA and passkeys | Password theft, phishing | Prefer passkeys or hardware keys |
+| Prompt patching | Known vulnerability exploits | Automate updates where possible |
+| Least privilege | Insider misuse, lateral movement | Grant minimum necessary access |
+| Backups, tested | Ransomware, deletion, failure | Offline or immutable copies |
+| Logging and monitoring | Silent breaches | Alert on anomalies, review regularly |
+| Encryption in transit and at rest | Eavesdropping, stolen media | TLS everywhere, managed keys |
+
+## Network security essentials
+
+Networks should be segmented so that one compromised machine cannot reach everything. A guest Wi-Fi network should not touch office systems. Production servers should not be reachable from ordinary workstations except through controlled paths. Firewalls enforce these boundaries by allowing only intended traffic; the safe default is deny, with explicit exceptions.
+
+Zero trust architecture extends this thinking: do not trust a request merely because it originates inside the network. Verify identity, device health, and context for each access, and grant the minimum needed for the task. This model suits cloud and remote work, where the old castle-and-moat perimeter no longer matches reality.
+
+Practical network hygiene includes changing default credentials on routers and devices, disabling unused services and ports, keeping firmware updated, using WPA3 or strong WPA2 passphrases for Wi-Fi, and placing internet-facing systems behind a web application firewall or content delivery network that can absorb attacks. Remote access should use a modern VPN or identity-aware proxy with MFA, never exposed remote desktop directly to the internet.
+
+## Application and cloud security
+
+Software flaws remain a leading entry point. The classic categories include injection attacks, where untrusted input becomes a database query or command; cross-site scripting, where attacker script runs in a victim's browser; broken access control, where users reach data or functions they should not; and insecure deserialization or file upload handling. Defenses are well known: validate and encode input, use parameterized queries, enforce authorization on the server for every request, and apply secure defaults.
+
+Cloud misconfiguration causes breaches without any sophisticated exploit: public storage buckets, overly permissive identity policies, exposed management interfaces, and secrets committed to code repositories. The fixes are procedural as much as technical. Use infrastructure as code with reviewed templates, scan configurations automatically, store secrets in a dedicated manager, rotate credentials, and grant cloud permissions narrowly, reviewing them as roles change.
+
+Developers should also protect the supply chain. Pin and verify dependencies, monitor them for known vulnerabilities, sign build artifacts, and restrict who can publish packages or modify build pipelines. Attackers target build systems because one compromise can reach every customer downstream.
+
+<Callout title="Least privilege, everywhere">
+  Every user, service, and application should hold only the permissions required for its job, for only as long as required. This single principle limits damage from stolen credentials, bugs, and insider misuse alike.
+</Callout>
+
+## Phishing and social engineering
+
+The human layer is often the softest target. Phishing messages imitate banks, delivery firms, executives, or IT departments, urging recipients to click, log in, pay, or share codes. Modern lures are polished, personalized with data from breaches, and increasingly generated with AI assistance. Spear phishing targets specific individuals; business email compromise impersonates executives to redirect payments.
+
+Defense combines technology and habit. Email authentication standards, SPF, DKIM, and DMARC, help receivers verify senders and reject spoofed mail. Filtering removes much malicious mail before it arrives. But the decisive control is a culture where pausing is acceptable: verify unusual payment requests through a separate channel, check the actual sender domain, hover before clicking, and never share MFA codes, because legitimate support will not ask for them.
+
+Training works best when it is short, frequent, and blameless. People who fear punishment hide mistakes, giving attackers time. People who report quickly, even after clicking, give defenders a chance to reset credentials and contain damage. Speed of reporting often matters more than perfection.
+
+## Backups and ransomware readiness
+
+Ransomware encrypts files and demands payment, frequently paired with threats to leak stolen data. Paying is unreliable and funds further crime. The real defense is preparation: patch entry points, restrict privileges so malware cannot spread freely, segment networks, and maintain backups attackers cannot destroy.
+
+Follow the 3-2-1 rule: at least three copies of important data, on two different media or systems, with one copy offline or immutable. Test restores regularly, because an untested backup is a hope, not a control. Know in advance which systems restore first, who decides, and how you will communicate if email is down. Tabletop exercises, where the team walks through a simulated incident, expose gaps cheaply before a real crisis does.
+
+## Detection and incident response
+
+Prevention eventually fails somewhere, so detection matters. Centralize logs from identity systems, endpoints, servers, and cloud services. Alert on meaningful anomalies: mass file changes, new administrator accounts, sign-ins from unusual locations, disabled security tools, and large outbound transfers. Endpoint detection and response software watches behavior on devices and can isolate a compromised machine quickly.
+
+An incident response plan turns panic into procedure. Its phases are preparation, detection and analysis, containment, eradication, recovery, and lessons learned. Decide beforehand who leads, who communicates with customers and regulators, and what evidence to preserve. Afterward, review without blame and fix root causes, not just symptoms. Organizations improve fastest when every incident, and every near miss, makes the system stronger.
+
+## A practical checklist
+
+For individuals: use a password manager with unique passwords, enable MFA or passkeys everywhere important, keep devices and apps updated, back up irreplaceable files, be skeptical of urgent messages, and lock devices with strong passcodes and biometric unlock where appropriate.
+
+For teams and small businesses: enforce MFA through single sign-on, patch on a schedule with automation, segment networks, apply least privilege, encrypt laptops and servers, filter email with authentication standards configured, maintain tested offline backups, log and monitor critical systems, train staff with blameless reporting, and write an incident plan before you need one.
+
+For developers: validate input, parameterize queries, authorize on the server, manage secrets properly, scan dependencies and cloud configuration, log security events, and threat-model new features by asking what could be abused and what the blast radius would be.
+
+## Frequently asked questions
+
+### What is the single most effective security step?
+
+Enabling multi-factor authentication, ideally passkeys, on email and other critical accounts. Email controls password resets for everything else, so protecting it protects your whole digital life.
+
+### Are antivirus tools still necessary?
+
+Modern operating systems include capable built-in protection. Keep it enabled and updated. For businesses, endpoint detection and response adds behavioral monitoring and faster containment beyond traditional antivirus.
+
+### How often should I change passwords?
+
+Change them when there is evidence of compromise, when a service announces a breach, or when a password was shared or reused. Routine forced changes encourage weak patterns; uniqueness and MFA matter more.
+
+### Is public Wi-Fi safe to use?
+
+HTTPS protects most web traffic even on untrusted networks. Still, avoid sensitive tasks on networks you do not trust, prefer your phone's connection or a reputable VPN, and ensure sites show valid certificates.
+
+### What should I do if I think I have been hacked?
+
+Act quickly and calmly. From a clean device, change passwords starting with email, revoke sessions, enable MFA, check account recovery settings, contact your bank if financial data is involved, and preserve evidence if a crime may have occurred.
+
+## Conclusion
+
+Cybersecurity fundamentals are not mysterious. Protect confidentiality, integrity, and availability. Know your threats and vulnerabilities. Authenticate strongly, encrypt appropriately, segment networks, patch relentlessly, grant least privilege, back up and test, watch for trouble, and prepare to respond. Above all, build habits and cultures where careful behavior is normal and reporting is safe.
+
+Attackers succeed against the unprepared far more often than against the well defended. Apply these fundamentals consistently, and you move from easy target to hard one, which in security is often the difference that matters.
+
+<ToolBox tools={['password-generator', 'ssl-checker', 'dns-lookup', 'url-parser', 'text-diff']} />

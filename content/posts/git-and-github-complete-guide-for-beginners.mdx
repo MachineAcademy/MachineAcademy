@@ -1,0 +1,157 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# Git and GitHub: A Complete Guide for Beginners
+
+Almost every software team uses Git, and most beginners meet it at the worst possible moment: a deadline, a merge conflict, a red error message, and a senior developer saying, “Just rebase it.” Git has a reputation for being confusing, but its core model is small and elegant. Once you understand that Git tracks snapshots of a project, that branches are lightweight pointers to those snapshots, and that GitHub is a hosting and collaboration platform built around Git, the commands stop feeling like spells and start feeling like tools. This guide builds that mental model first, then walks through the everyday workflow, branching, collaboration, undoing mistakes, and the habits that keep a repository healthy.
+
+<Callout title="The one-sentence version">
+Git records snapshots of your project on your own machine; GitHub hosts a shared copy and adds review, issues, and automation so a team can build on those snapshots together.
+</Callout>
+
+## The mental model: snapshots, not diffs
+
+Many older systems stored a base file plus a list of changes. Git instead thinks in snapshots. Each commit captures the state of the tracked files in your project at a moment in time, together with metadata: author, timestamp, message, and pointers to parent commits. To save space, unchanged files are not duplicated; Git stores content-addressed objects and reuses them. A commit is identified by a hash, a long hexadecimal fingerprint derived from its contents. Change anything in the commit and the hash changes, which is how Git detects corruption and how history remains tamper-evident.
+
+Three areas explain most beginner confusion. The working directory is where you edit files. The staging area, or index, is where you assemble the next snapshot by choosing which changes to include. The repository is where committed snapshots are stored permanently in the `.git` directory. The everyday rhythm follows from those areas: edit files, stage the changes you intend to commit, then commit them with a message explaining why. Staging is not bureaucratic delay; it lets you split a messy afternoon of edits into several logical commits, each reviewable on its own.
+
+A branch is simply a movable pointer to a commit. Creating one does not copy the project. When you commit while on a branch, that pointer advances to the new commit. `HEAD` points to your current branch or, in a detached state, directly to a commit. Merging combines the work of two branches by creating, when necessary, a merge commit with two parents. Because branches are cheap, modern workflows use them constantly: one per feature, fix, experiment, or release, deleted after merging. Cheap branches are arguably Git’s most important cultural contribution, because they make experimentation safe.
+
+## Setting up Git
+
+Install Git from your operating system’s package manager or the official installer, then configure your identity. This name and email are recorded in every commit you author, so use details appropriate for the project.
+
+```bash
+git config --global user.name "Your Name"
+git config --global user.email "YOUR_EMAIL"
+git config --global init.defaultBranch main
+git --version
+```
+
+Replace `YOUR_EMAIL` above with your own address. Many developers also set a preferred editor and enable helpful defaults such as `git config --global pull.rebase false` or `true`, depending on team convention. Configuration exists at system, global, and repository levels, with repository settings overriding global ones. That layering lets you use a work identity in one project and a personal identity in another, a detail worth setting before your first commit rather than after a hundred.
+
+## Your first repository
+
+You can start a new project or clone an existing one. Cloning downloads the repository and its history and sets up a remote named `origin` pointing back to the source.
+
+```bash
+git init my-project
+cd my-project
+# or, for an existing project:
+git clone https://github.com/owner/repository.git
+```
+
+Inside a repository, `git status` is your compass. Run it constantly. It shows the current branch, staged and unstaged changes, and untracked files, often with hints for the next command. Beginners who read `git status` before and after every operation make far fewer mistakes than those who memorize commands in the abstract.
+
+Create a file, stage it, and commit:
+
+```bash
+git status
+git add README.md
+git status
+git commit -m "Add project README"
+git log --oneline
+```
+
+`git add` stages changes. `git add .` stages everything under the current directory, which is convenient and occasionally reckless; review with `git status` and `git diff --staged` before committing. `git diff` shows unstaged changes, while `git diff --staged` shows exactly what the next commit will contain. Reading your own diff is the cheapest code review you will ever get, and it catches debug prints, accidental deletions, and secrets before they enter history.
+
+A `.gitignore` file lists patterns Git should not track: build outputs, dependency folders such as `node_modules`, editor files, logs, and local environment files. Commit `.gitignore` early, because ignoring a file after it is tracked requires removing it from the index with `git rm --cached`. Ignoring is about keeping generated and machine-specific files out of history, not about hiding source code that belongs in the project.
+
+## Writing commits people can use
+
+A commit message is documentation for a future reader who is probably you, tired, during an incident. The convention is a short imperative subject line, a blank line, and a body explaining motivation and trade-offs when the change is not obvious: “Fix session timeout on mobile” rather than “fixes” or “update stuff.” Small, logical commits make review easier, bisection possible, and reverts safe. A commit that changes formatting in forty files and fixes a bug in one is hard to review and dangerous to undo; separate mechanical changes from behavioral ones.
+
+<Callout title="Commit early, commit logically">
+Frequent small commits on a feature branch are not noise. They are save points you can reorder, squash, review, or revert. You can polish history before merging; you cannot recover work you never committed.
+</Callout>
+
+## Branching and merging
+
+Create and switch to a branch with `git switch -c feature/login-form`, do the work, and commit as usual. `git switch main` returns to the main branch; `git branch` lists branches. The older `git checkout` command still works, but `git switch` for branches and `git restore` for files are clearer and safer for beginners because each does one job.
+
+When the feature is ready, update your main branch and merge:
+
+```bash
+git switch main
+git pull
+git switch feature/login-form
+git merge main
+git switch main
+git merge feature/login-form
+```
+
+Merging the latest main into your feature branch first surfaces conflicts on your branch, where you can resolve them without disturbing anyone else. A conflict occurs when Git cannot automatically combine changes, usually because both branches edited the same lines. Git marks the region with `<<<<<<<`, `=======`, and `>>>>>>>`. Your job is not to pick a side blindly but to produce the correct combined result, remove the markers, test, stage the file, and complete the merge. Conflicts are normal collaboration, not failure. Small branches merged frequently conflict less than giant branches merged after a month.
+
+Rebasing is the alternative integration strategy. `git rebase main` replays your branch’s commits on top of the latest main, producing a linear history. Many teams prefer that cleanliness for feature branches. The golden rule is never to rebase commits that others have based work on, because rebasing rewrites hashes and forces collaborators into confusing recovery. Rebase your own unpublished work freely; merge shared branches. If your team has a stated convention, follow it — consistency beats personal preference in shared history.
+
+## Working with GitHub and pull requests
+
+Pushing sends your local commits to a remote repository. The first push of a new branch usually looks like `git push -u origin feature/login-form`, where `-u` sets up tracking so later `git push` and `git pull` know where to go. Pulling fetches remote changes and integrates them into your current branch; fetching alone, with `git fetch`, downloads without integrating, which is safer when you want to inspect before merging. Think of `origin` as the shared meeting point, not as the master copy that makes your local repository unimportant. In a distributed system, every clone is a full backup of history.
+
+On GitHub, the pull request is the unit of collaboration. You push a branch, open a pull request against the target branch, describe what changed and why, link related issues, and request review. Reviewers comment on specific lines, suggest changes, and approve when satisfied. Automated checks — tests, linters, builds, security scans — run through GitHub Actions or similar systems and report status on the pull request. Branch protection rules can require passing checks and approvals before merging, turning good intentions into enforced process.
+
+## Everyday commands at a glance
+
+| Task | Command |
+|---|---|
+| See current state | `git status` |
+| Stage a file | `git add <file>` |
+| Review staged changes | `git diff --staged` |
+| Commit staged changes | `git commit -m "Message"` |
+| View compact history | `git log --oneline --graph --all` |
+| Create and switch branch | `git switch -c <branch>` |
+| Switch branch | `git switch <branch>` |
+| Download remote changes | `git fetch` |
+| Integrate remote changes | `git pull` |
+| Publish commits | `git push` |
+| Temporarily shelve work | `git stash` |
+| Undo a commit safely | `git revert <hash>` |
+
+## Undoing mistakes without panic
+
+Git’s safety comes from the fact that committed work is hard to lose. The right undo depends on whether the work is committed and whether it has been shared.
+
+- **Unstage a file:** `git restore --staged <file>` keeps your edits but removes them from the next commit.
+- **Discard local edits:** `git restore <file>` returns the file to the last committed version. This destroys uncommitted changes, so use it deliberately.
+- **Fix the last commit message or add a forgotten file:** stage the correction and run `git commit --amend`. Avoid amending commits already pushed and shared.
+- **Undo a shared commit:** `git revert <hash>` creates a new commit that reverses the old one. History stays honest and collaborators are unaffected.
+- **Move a branch pointer backward:** `git reset` can uncommit work, with `--soft` keeping changes staged, `--mixed` keeping them unstaged, and `--hard` discarding them. Reset is powerful and appropriate for local history; it is a poor way to undo public commits.
+- **Recover “lost” commits:** `git reflog` records where `HEAD` has pointed, so commits orphaned by a reset or rebase can usually be found and restored for a period of time.
+
+The beginner rule is simple: prefer `revert` for anything pushed, reserve history rewriting for your own branches, and check `git status` before and after. Panic causes more damage than Git does. Almost every state can be inspected before you act, and inspection is free.
+
+<Callout title="Before any scary command" tone="orange">
+Run `git status`, note your branch, and consider creating a backup branch with `git branch backup-before-fix`. A pointer costs nothing and turns an experiment into a reversible one.
+</Callout>
+
+## Habits of a healthy repository
+
+Healthy teams protect the main branch, require review and passing tests, keep branches short-lived, and write pull-request descriptions that explain intent rather than restating the diff. They automate formatting and linting so review focuses on design and correctness. They tag releases, maintain a changelog or release notes, and document setup in the README so a new contributor can run the project without tribal knowledge. They treat commit history as a product: readable, bisectable, and honest about what changed and why.
+
+## Frequently asked questions
+
+### What is the difference between Git and GitHub?
+
+Git is the distributed version-control system that runs on your machine and records snapshots, branches, and merges. GitHub is a hosting and collaboration platform for Git repositories, adding pull requests, review, issues, and automation. You can use Git without GitHub, and you can host Git elsewhere.
+
+### Should I merge or rebase?
+
+Merge preserves the true shape of development and is safe for shared branches. Rebase produces linear history and is excellent for polishing your own feature branch before review. Follow your team’s convention, and never rebase public history others depend on.
+
+### How often should I commit?
+
+Commit whenever you reach a coherent, describable state: a passing test, a completed function, a fixed bug. Small logical commits are easier to review, revert, and bisect than one enormous commit at the end of the week.
+
+### What do I do when I get a merge conflict?
+
+Open the conflicted files, find the markers, edit the region into the correct combined result, remove the markers, run tests, stage the files, and complete the merge. If the attempt goes wrong, `git merge --abort` returns you to the pre-merge state.
+
+### I committed a secret. What now?
+
+Revoke or rotate the credential immediately, because anything pushed may have been copied. Then remove it from history with an appropriate history-rewriting tool and force-push only in coordination with your team. Prevention through `.gitignore`, secret scanning, and reviewing diffs is far easier.
+
+## Conclusion
+
+Git rewards a small mental model: snapshots in a repository, a staging area for composing the next snapshot, branches as movable pointers, and remotes such as GitHub as shared meeting points for review and automation. With that model, the essential workflow — status, add, commit, branch, push, pull request, merge — becomes predictable, and recovery tools such as revert and reflog remove most of the fear. Start with small commits on short-lived branches, read your diffs, write messages for your future self, and let pull requests carry the conversation about each change. Do that consistently and Git stops being an obstacle between you and your code. It becomes what it was designed to be: a safety net that lets you experiment boldly because your history has your back.
+
+<ToolBox tools={['screen-recorder', 'video-trimmer', 'slug-generator', 'meta-tag-generator', 'word-counter']} />

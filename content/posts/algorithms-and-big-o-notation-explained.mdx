@@ -1,0 +1,155 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+Every program is, at its core, a set of instructions for transforming input into output. An **algorithm** is the precise recipe behind that transformation: a finite, unambiguous sequence of steps that solves a class of problems. Sorting a list of names, finding the shortest route through a city, searching a database, compressing an image — each of these tasks can be solved in many different ways, and the ways are not equal. One approach might finish in a millisecond on a million records; another might still be running next week. **Big O notation** is the language computer scientists use to describe that difference. It lets us compare algorithms by how their resource use grows as the input grows, independent of any particular computer, programming language, or stopwatch. If you write software of any kind, Big O is not academic decoration. It is the difference between a feature that scales and one that collapses the first time real users show up.
+
+This guide explains what Big O actually measures, walks through the complexity classes you will meet in practice, shows how to analyse real code, and — just as importantly — explains where Big O stops being useful and engineering judgement has to take over.
+
+## Why Growth Rate Matters More Than Raw Speed
+
+Suppose two programs both sort 1,000 numbers. Program A takes 2 milliseconds; program B takes 5 milliseconds. Which is better? You cannot tell yet. Program A might use an algorithm whose running time quadruples every time the input doubles, while program B's running time merely doubles. At 1,000 items A wins. At 1,000,000 items, A might need hours while B finishes in seconds. Raw timings on one input size, on one machine, tell you almost nothing about behaviour at scale.
+
+Big O notation solves this by describing the **shape of growth**. Formally, we say a function f(n) is O(g(n)) if there exist positive constants c and n₀ such that f(n) ≤ c·g(n) for all n ≥ n₀. In plain English: beyond some input size, f grows no faster than a constant multiple of g. That definition deliberately throws away two things — constant factors and lower-order terms. An algorithm that performs 3n² + 50n + 1,000 operations is O(n²), because as n becomes large, the 3n² term dominates everything else. The 50n and the 1,000 become rounding errors.
+
+<Callout title="Big O is an upper bound, not a prediction">
+Big O describes worst-case growth in the most common usage, but strictly it is an asymptotic upper bound. Related notations exist for other cases: Ω (Omega) for lower bounds and Θ (Theta) for tight bounds. When engineers say "binary search is O(log n)," they usually mean its running time grows logarithmically — a Theta statement used loosely. Knowing the distinction matters when reading research papers, even if everyday conversation blurs it.
+</Callout>
+
+## The Complexity Classes You Will Actually Meet
+
+A handful of growth rates account for nearly everything in practical programming. Understanding each one intuitively — what kind of code produces it, and how it feels as n grows — is most of the skill.
+
+| Notation | Name | Typical example | Operations at n = 1,000,000 |
+| --- | --- | --- | --- |
+| O(1) | Constant | Array index lookup, hash map get | 1 |
+| O(log n) | Logarithmic | Binary search, balanced tree search | ~20 |
+| O(n) | Linear | Scanning a list, finding a maximum | 1,000,000 |
+| O(n log n) | Linearithmic | Merge sort, quicksort (average) | ~20,000,000 |
+| O(n²) | Quadratic | Nested loops, bubble sort | 1,000,000,000,000 |
+| O(2ⁿ) | Exponential | Naive recursive Fibonacci, subset enumeration | Astronomical |
+| O(n!) | Factorial | Brute-force travelling salesman | Beyond astronomical |
+
+**O(1) — constant time.** The work does not depend on input size: reading `arr[500]` or a hash table lookup costs the same for ten elements or ten million.
+
+**O(log n) — logarithmic time.** Each step discards a fixed fraction of the remaining problem, usually half. Binary search is the classic example: searching a sorted array of a million items takes at most about 20 comparisons, because 2²⁰ ≈ 1,048,576. Doubling the input adds exactly one step. This is why balanced search trees and database indexes are so powerful.
+
+**O(n) — linear time.** Work proportional to input size. Any single pass over data — summing, filtering, counting, finding a maximum — is linear. Linear is often the best possible when every element must be examined at least once.
+
+**O(n log n) — linearithmic time.** The signature of efficient comparison sorting: merge sort has log n levels with linear merging work at each. It is provably the fastest worst case any comparison sort can achieve.
+
+**O(n²) — quadratic time.** Every element interacts with every other element: nested loops, naive duplicate detection, bubble sort. Quadratic algorithms feel fine in tests with 100 items (10,000 operations) and die in production with 100,000 items (10 billion operations). This is the single most common scalability bug in real software.
+
+**O(2ⁿ) and O(n!) — exponential and factorial.** Enumerating subsets or permutations; usable only for tiny inputs (roughly n ≤ 25–30). Such problems usually need dynamic programming, heuristics, or approximation instead.
+
+## Analysing Code: A Worked Method
+
+Analysing an algorithm follows a few mechanical rules. Sequential statements add: O(n) followed by O(n²) is O(n²), because the larger term dominates. Nested loops multiply: a loop over n inside a loop over n is O(n²). A loop that halves its variable each iteration is O(log n). Recursion requires more care: count the total number of calls and the work per call, or use the master theorem for divide-and-conquer recurrences of the form T(n) = aT(n/b) + f(n).
+
+Consider three ways to check whether a list contains duplicates:
+
+```python
+# Approach 1: nested loops — O(n^2) time, O(1) extra space
+def has_duplicate_slow(items):
+    for i in range(len(items)):
+        for j in range(i + 1, len(items)):
+            if items[i] == items[j]:
+                return True
+    return False
+
+# Approach 2: sort first — O(n log n) time, O(n) or O(1) space
+def has_duplicate_sorted(items):
+    ordered = sorted(items)
+    return any(ordered[i] == ordered[i + 1]
+               for i in range(len(ordered) - 1))
+
+# Approach 3: hash set — O(n) average time, O(n) space
+def has_duplicate_fast(items):
+    seen = set()
+    for item in items:
+        if item in seen:
+            return True
+        seen.add(item)
+    return False
+```
+
+All three are correct. Their behaviour diverges only as n grows. At n = 100, all three finish instantly and the simplest code wins. At n = 1,000,000, the first performs roughly 5×10¹¹ comparisons — hours of CPU time — while the third finishes in a fraction of a second. Notice also the trade-off in the third approach: it buys linear time by spending linear memory. Time–space trade-offs like this are the daily currency of algorithm design. Caching, indexing, and memoisation are all ways of spending memory to save time.
+
+Binary search shows the logarithmic pattern in its purest form:
+
+```python
+def binary_search(sorted_items, target):
+    low, high = 0, len(sorted_items) - 1
+    while low <= high:
+        mid = (low + high) // 2
+        if sorted_items[mid] == target:
+            return mid
+        if sorted_items[mid] < target:
+            low = mid + 1   # discard the left half
+        else:
+            high = mid - 1  # discard the right half
+    return -1
+```
+
+Each iteration halves the search space, so the loop runs at most log₂n times. The precondition — the input must be sorted — is equally instructive. Sorting costs O(n log n) once, after which every search costs O(log n). If you search only once, a linear scan is cheaper. If you search a thousand times, sorting first wins overwhelmingly. Algorithm choice always depends on the workload, not just the single operation.
+
+<Callout title="Watch out for hidden costs inside library calls">
+A single line of code can hide an expensive operation. `item in list` in Python is a linear scan, so calling it inside a loop quietly creates O(n²) behaviour. String concatenation in a loop, `list.insert(0, x)`, and repeatedly slicing arrays have similar traps. Always know the complexity of the data structure operations you use — that knowledge is where most real-world Big O bugs live.
+</Callout>
+
+## Best, Average, and Worst Cases
+
+A single algorithm can behave very differently depending on the input. Quicksort is the standard example: O(n log n) on average, but O(n²) in the worst case when pivot choices are consistently bad, for example on already-sorted input with a naive pivot rule. Hash tables are O(1) average-case but degrade toward O(n) if many keys collide into the same bucket — a degradation attackers have deliberately triggered against web frameworks, which is why modern hash functions for strings are randomised per process.
+
+For most application code, average-case and amortised guarantees are what matter. For latency-sensitive systems — trading engines, game loops, real-time control — worst-case bounds matter, because a single slow operation can miss a deadline even if the average is excellent.
+
+## Space Complexity and the Memory Hierarchy
+
+Big O applies to memory as well as time. An algorithm that builds an n×n table uses O(n²) space, which can exhaust RAM long before time becomes the problem. Recursive algorithms consume stack space proportional to their recursion depth; a recursive traversal of a degenerate tree can overflow the stack even though its time complexity is a respectable O(n).
+
+Big O also ignores the memory hierarchy: an O(n) scan over a contiguous array is often far faster than an O(n) linked-list traversal, because the array streams through CPU cache while the list chases scattered pointers. Big O starts the performance conversation; it does not end it.
+
+## When Big O Misleads
+
+Big O is an asymptotic tool, and asymptotics can mislead at the sizes you actually run. Three failure modes deserve attention.
+
+First, **constant factors**. An O(n log n) algorithm with heavy constants can lose to an O(n²) algorithm for small n. This is not theoretical: production sorting implementations such as Timsort and introsort deliberately switch to insertion sort — O(n²) — for tiny subarrays, because at that size its simplicity wins. Similarly, linear search beats binary search for very small arrays.
+
+Second, **the input size may never grow**. If n is capped at 50 by the problem itself — days in a month, players in a match, fields in a form — then even O(n²) is 2,500 operations, and clarity beats cleverness. Optimising for an asymptotic regime you will never reach wastes engineering time and adds bug surface.
+
+<Callout title="A practical rule of thumb">
+Estimate your realistic maximum n. If n stays under a few hundred, write the clearest code. If n can reach tens of thousands, avoid quadratic behaviour in hot paths. If n can reach millions, you need linear or linearithmic algorithms, indexes instead of scans, and streaming instead of loading everything into memory. Then measure with realistic data — analysis tells you where to look, profiling tells you the truth.
+</Callout>
+
+## Core Algorithm Families Worth Knowing
+
+Beyond notation, recognise the major strategies: **divide and conquer** (merge sort, binary search), **greedy algorithms** (locally best choices, optimal only for some problems), **dynamic programming** (solve overlapping subproblems once, turning exponential recursions linear), **graph algorithms** (search, shortest paths, topological sort), and **hashing** (sets, maps, caches, deduplication).
+
+Notice the pattern: each family is really a strategy for avoiding repeated work — by discarding half the input, by reusing subproblem answers, by jumping directly to a bucket. Efficiency almost always comes from not doing work, rather than from doing work faster.
+
+## Frequently Asked Questions
+
+### Is O(n log n) always better than O(n²)?
+
+Asymptotically yes, but at small sizes constant factors can reverse the ranking; below roughly n = 30–100 a simple quadratic algorithm often wins. Hybrid algorithms switch strategies based on n.
+
+### What is the difference between Big O and Big Theta?
+
+Big O is an upper bound: the function grows no faster than the stated rate. Big Theta is a tight bound: it grows exactly at that rate, bounded above and below. Merge sort is Θ(n log n) in all cases. In casual engineering speech, people say "O" when they mean "Theta," and context usually makes the intent clear.
+
+### Can an algorithm be faster than O(1)?
+
+No meaningful operation is faster than constant in this model, because even returning a precomputed answer takes a step. Sublinear algorithms do exist — O(log n) search, or algorithms that sample data rather than reading all of it — but they work by not examining the whole input.
+
+### How do I analyse recursive functions?
+
+Count the recursion tree's nodes and work per node: naive Fibonacci makes about 2ⁿ calls, hence O(2ⁿ); merge sort has log n levels of O(n) work, hence O(n log n). The master theorem handles regular divide-and-conquer recurrences directly.
+
+### Does Big O matter for small applications?
+
+It matters as a habit of thought more than as a calculation. Small applications grow, datasets accumulate, and the quadratic loop that was fine at launch becomes the outage at scale. You do not need formal analysis for every function — just the instinct to ask, "what happens when this input is a hundred times bigger?"
+
+## Conclusion
+
+Algorithms are recipes, and Big O notation is how we describe how those recipes scale. It strips away hardware, language, and constant factors to expose the growth curve — the property that ultimately decides whether software survives contact with real data. Constant and logarithmic algorithms feel like magic at scale; linear and linearithmic ones are the workhorses; quadratic ones are a common and avoidable trap; exponential ones demand a smarter formulation of the problem. Used well, Big O is combined with knowledge of data structures, awareness of memory and I/O costs, and honest measurement on realistic inputs. Master that combination and you will not just write code that works — you will write code that keeps working as the world throws more data at it.
+
+<ToolBox tools={['json-formatter', 'case-converter', 'word-counter', 'text-diff', 'reading-time-calculator']} />
