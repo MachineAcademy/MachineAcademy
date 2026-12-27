@@ -1,0 +1,141 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How APIs Work: REST, GraphQL and WebSockets Explained
+
+Every time you check the weather on your phone, pay with a banking app, sign in with Google, or watch a live score update without refreshing the page, an **API** is doing the work behind the scenes. API stands for Application Programming Interface, and at its simplest it is a contract: a defined way for one piece of software to ask another piece of software for data or actions, without needing to know how that other software works internally. The weather app does not contain a global network of weather stations; it asks a weather service's API. The banking app does not hold your money; it asks the bank's systems through APIs.
+
+That simple idea — software talking to software through agreed contracts — is the connective tissue of modern computing. Yet "API" covers several quite different styles of conversation. The three you will meet most often on the web are **REST**, **GraphQL**, and **WebSockets**, and they differ in a fundamental way: who decides what data is sent, when it is sent, and how long the conversation stays open. This guide explains how each one works, what happens on the wire, where each shines, and how to choose between them without turning the decision into a religious war.
+
+## What an API Actually Is
+
+Think of an API as a menu in a restaurant. The menu lists what you can order, what each dish contains, and what it costs. You do not walk into the kitchen, you do not need to know the chef's techniques, and the kitchen can change its equipment without changing your experience — as long as the menu stays honest. Similarly, an API exposes **endpoints** (the dishes), defines the **requests** you may send (your order), and promises **responses** in a known format (what arrives at your table).
+
+Most web APIs travel over HTTP, the same protocol your browser uses to load pages, and exchange data as **JSON**, a lightweight text format of objects, arrays, strings, and numbers that every language can read. A request typically carries a method (what you want to do), a URL (which resource you mean), headers (metadata such as authentication tokens and content type), and sometimes a body (the data you are sending). The response carries a status code — 200 for success, 404 for not found, 500 for a server error — plus headers and a body.
+
+Two properties make APIs powerful. First, **abstraction**: the consumer depends only on the contract, so the provider can rewrite internals freely. Second, **composition**: because APIs are standardised, software can be assembled from services built by different teams and companies. A ride-hailing app composes maps, payments, messaging, and identity, each from a different provider, into one experience. The rest of this guide is about the shapes those contracts can take.
+
+## REST: Resources, Verbs and Statelessness
+
+**REST** — Representational State Transfer — is the architectural style that built the modern web API. It was described by Roy Fielding in his 2000 doctoral dissertation, and its central idea is the **resource**: anything worth naming gets a URL. A user is `/users/42`, that user's orders are `/users/42/orders`, and a specific order is `/orders/1087`. You act on resources with HTTP's built-in verbs, and the verb tells the server what kind of operation you intend.
+
+| Verb | Meaning | Example | Safe to repeat? |
+| --- | --- | --- | --- |
+| GET | Read a resource | `GET /users/42` | Yes |
+| POST | Create something new | `POST /orders` | No, generally |
+| PUT | Replace a resource fully | `PUT /users/42` | Yes |
+| PATCH | Update part of a resource | `PATCH /users/42` | Sometimes |
+| DELETE | Remove a resource | `DELETE /orders/1087` | Yes |
+
+A typical exchange looks like this:
+
+```text
+GET /users/42 HTTP/1.1
+Host: api.example.com
+Authorization: Bearer eyJhbGciOi...
+Accept: application/json
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"id": 42, "name": "Ayesha Rahman", "plan": "pro", "joined": "2024-03-11"}
+```
+
+Three REST constraints explain most of its behaviour in practice. **Statelessness** means each request carries everything the server needs — including who you are, usually as a token — so any server in a fleet can handle any request, which makes scaling and load balancing straightforward. **Uniform interface** means the same verbs and status codes mean the same thing everywhere, so developers can guess how an unfamiliar REST API behaves. **Cacheability** means responses can declare how long they may be reused, letting browsers, proxies, and CDNs serve repeated GETs without bothering the origin server at all.
+
+REST's weaknesses appear when screens need data that does not match resource boundaries. A mobile profile screen might need the user, their five latest orders, and their notifications. With REST that is either three requests, or one custom endpoint built for that screen — and then another for the next screen. This leads to the twin problems of **over-fetching** (downloading fields you never display) and **under-fetching** (making extra round trips to gather what one screen needs). On fast office Wi-Fi nobody notices; on a slow mobile connection, every round trip costs real time and battery. That tension is exactly what GraphQL was created to relieve.
+
+<Callout title="REST is a style, not a protocol">
+There is no REST specification document that servers implement line by line. REST is a set of architectural constraints, and most real-world "REST APIs" follow them partially — pragmatic REST. What matters for consumers is predictable URLs, correct use of verbs and status codes, and honest documentation, not theoretical purity.
+</Callout>
+
+## GraphQL: Ask for Exactly What You Need
+
+**GraphQL**, created at Facebook in 2012 and open-sourced in 2015, flips the model. Instead of many endpoints returning fixed shapes, there is typically **one endpoint** and a **schema** describing every type and field the API offers. The client sends a query naming precisely the fields it wants, including nested relationships, and the server returns JSON in exactly that shape — nothing more, nothing less.
+
+```graphql
+query {
+  user(id: 42) {
+    name
+    plan
+    orders(first: 5) {
+      id
+      total
+      items { title }
+    }
+    notifications(unread: true) { message }
+  }
+}
+```
+
+That single request replaces the three REST calls from the profile-screen example, and the response mirrors the query structure. Change the screen, change the query; the server code usually does not need to change at all, because each field is backed by a small **resolver** function that knows how to fetch that piece of data. Writes are handled by **mutations**, which look like queries but change state, and the schema itself is introspectable: tools can ask the API what it offers and generate documentation, autocomplete, and typed client code automatically. That self-describing quality is a large part of GraphQL's appeal for teams shipping many clients — web, iOS, Android — against one backend.
+
+The trade-offs are real, though. Because every query is different, HTTP caching mostly stops working; caching moves into the client and server libraries and must be designed deliberately. A malicious or careless client can request deeply nested data that explodes into thousands of database queries, so production GraphQL servers need depth limits, complexity analysis, and careful resolver batching to avoid the notorious N+1 problem. File uploads, error handling, and rate limiting also lose the simple conventions REST inherits from HTTP. GraphQL trades operational simplicity for client flexibility, and that trade is worth it when many different clients need many different shapes of the same underlying data — and questionable when one client needs one shape.
+
+## WebSockets: When the Server Needs to Speak First
+
+REST and GraphQL share an assumption: the client asks, the server answers, and the conversation ends. That is perfect for loading a page, but wrong for chat, live sports scores, collaborative editing, stock tickers, multiplayer games, and notifications, where new information appears on the server and the user expects to see it immediately. Polling — asking "anything new?" every few seconds — works but wastes requests and still feels laggy.
+
+**WebSockets** solve this by keeping the conversation open. The client begins with an ordinary HTTP request asking to upgrade the connection; if the server agrees, the connection becomes a persistent, **full-duplex** channel over which both sides can send messages at any time, with very low overhead per message. A chat message, a typing indicator, a price tick, or a cursor movement in a shared document is just a small frame pushed down the already-open pipe.
+
+```text
+Client -> Server:  {"type": "join", "room": "match-1087"}
+Server -> Client:  {"type": "score", "home": 2, "away": 1, "minute": 74}
+Server -> Client:  {"type": "score", "home": 2, "away": 2, "minute": 81}
+Client -> Server:  {"type": "chat", "text": "What a finish!"}
+```
+
+Keeping millions of connections open is an operational commitment. Servers must hold state for each connection, handle reconnection gracefully when networks drop (and they always drop), authenticate the socket, and fan messages out across a fleet of machines, often with a publish-subscribe system behind the scenes. WebSockets also give up HTTP's caching and simple request-response debugging. In return they deliver the immediacy users now expect from anything described as "live". It is worth knowing the neighbouring options too: **Server-Sent Events** offer one-way server-to-client streaming over plain HTTP with automatic reconnection, which is simpler when clients never need to talk back, and GraphQL subscriptions provide live updates within a GraphQL stack, usually transported over WebSockets.
+
+<Callout title="The three styles answer different questions">
+REST asks: what are the resources, and what may I do to them? GraphQL asks: what exact shape of data does this screen need? WebSockets ask: how do both sides keep talking right now? Most large products use all three — REST or GraphQL for loading and saving, WebSockets for the live layer on top.
+</Callout>
+
+## Authentication, Versioning and the Unglamorous Essentials
+
+Whichever style you choose, production APIs share the same supporting concerns. **Authentication** proves who is calling: API keys for server-to-server calls, OAuth 2.0 flows for acting on a user's behalf, and short-lived bearer tokens (often JWTs) attached to each request. **Authorisation** then decides what that caller may do, and it must be checked on the server for every operation — hiding a button in the UI is not security. **Rate limiting** protects the service from abuse and accidents, returning 429 when a client exceeds its quota. **Versioning** lets the contract evolve: REST APIs often version in the URL, GraphQL prefers adding fields and deprecating old ones, and WebSocket protocols version their message types.
+
+Errors deserve the same care as successes. A good API returns consistent, machine-readable error bodies with stable codes, human-readable messages, and enough detail to debug without leaking internals. Documentation is part of the product: OpenAPI descriptions for REST, the schema itself for GraphQL, and message catalogues for WebSockets.
+
+## Choosing the Right Style
+
+There is no universal winner, only fits for particular shapes of problem. The table below summarises the honest trade-offs.
+
+| Criterion | REST | GraphQL | WebSockets |
+| --- | --- | --- | --- |
+| Conversation shape | Request, then response | Request, then exact response | Persistent, both directions |
+| Who shapes the data | Server, per endpoint | Client, per query | Both, per message |
+| Caching | Excellent, via HTTP | Manual, library-level | Not applicable |
+| Best for | Public APIs, CRUD, simple clients | Many clients, complex nested data | Chat, live feeds, collaboration |
+| Main risk | Over- and under-fetching | Query cost, caching complexity | Connection state, scaling fan-out |
+| Learning curve | Low | Medium | Medium |
+
+A practical rule of thumb: start with REST when the data maps naturally to resources and caching matters, especially for public APIs that strangers will integrate against. Reach for GraphQL when you control the clients, the screens need varied nested data, and the team is ready to own its operational details. Add WebSockets (or Server-Sent Events) specifically for the features that must feel live, rather than rebuilding everything around sockets.
+
+## Frequently Asked Questions
+
+### What is the difference between an API and a web service?
+
+An API is the contract — the set of operations and formats offered. A web service is one way of delivering that contract over a network, typically HTTP. Libraries also expose APIs, but when people say "the API" today they usually mean a web API reached over HTTP.
+
+### Is GraphQL replacing REST?
+
+No. GraphQL is growing where its flexibility pays, especially in product teams with multiple clients, while REST remains dominant for public APIs, simple services, and anywhere HTTP caching matters. Many organisations run both, and new APIs are still launched as REST every day.
+
+### Are WebSockets faster than HTTP requests?
+
+For small, frequent, two-way messages, yes: the connection is already open, so there is no per-request handshake or header overhead, and the server can push instantly. For loading a document or an image once, ordinary HTTP is simpler and just as fast.
+
+### What does a 429 or 500 status code mean?
+
+429 means too many requests — you have hit a rate limit and should slow down, ideally respecting the retry guidance the server sends. 500 means the server itself failed while handling a valid-looking request; it is the provider's bug to fix, and retrying later may succeed.
+
+### How do I secure an API key?
+
+Never embed secret keys in browser or mobile app code, where anyone can extract them. Keep keys on your server, send them over HTTPS, scope them to the minimum permissions needed, rotate them periodically, and treat a leaked key as compromised immediately.
+
+## Conclusion
+
+APIs are contracts that let software compose, and REST, GraphQL, and WebSockets are three dialects for three kinds of conversation. REST models the world as resources acted on with standard verbs, gaining simplicity, cacheability, and universal familiarity. GraphQL lets clients describe the exact shape of data a screen needs, trading HTTP's conveniences for flexibility across many clients. WebSockets keep the line open so servers can speak the moment something happens, powering everything that feels live. Understanding the question each style answers — resources, shapes, or immediacy — turns API design from fashion into engineering. Choose per feature, combine them where the product demands it, and invest in the unglamorous essentials of auth, errors, limits, and documentation, because that is where real APIs succeed or fail.
+
+<ToolBox tools={['json-formatter', 'url-parser', 'slug-generator', 'text-diff', 'case-converter']} />

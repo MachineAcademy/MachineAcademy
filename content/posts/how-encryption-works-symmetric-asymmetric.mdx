@@ -1,0 +1,101 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Encryption Works: Symmetric and Asymmetric Cryptography Explained
+
+Encryption is the reason you can bank, shop, message, and work from a coffee-shop network without handing your life to everyone else on that network. It is also one of the most misunderstood technologies in computing, wrapped in words like cipher, key, hash, and certificate that are often used interchangeably even though they mean very different things. Strip away the jargon and encryption answers a precise question: how can two parties exchange information that everyone else can see travelling past, yet only the intended recipient can read?
+
+Modern cryptography answers that question with mathematics rather than secrecy about the method. The algorithms are public, studied for decades, and implemented in open-source libraries; all of the security lives in the **keys**. There are two great families of encryption — **symmetric**, where one shared secret key both locks and unlocks, and **asymmetric**, where a mathematically linked pair of keys splits those jobs — and nearly every secure system you use, from HTTPS to encrypted messaging, combines both. This guide explains how each family works, why we need both, and how they come together every time your browser shows a padlock.
+
+## Plaintext, Ciphertext and Keys
+
+The vocabulary is small. The original readable message is the **plaintext**. After encryption it becomes **ciphertext**, which should look like random noise to anyone without the key. **Decryption** reverses the transformation. The **key** is the secret value that controls the transformation, and **key length**, measured in bits, determines how many possible keys an attacker would have to try in a brute-force search. A 128-bit key has about 3.4 × 10^38 possibilities — a number so large that trying them all is not a matter of better computers but of physics.
+
+This design follows **Kerckhoffs's principle**, articulated in the 19th century and still foundational: a system should remain secure even if everything about it except the key is public knowledge. That is why "we invented our own secret encryption" is a red flag, while "we use AES and TLS, implemented by a reviewed library" is reassuring. Public algorithms survive because thousands of cryptographers have tried and failed to break them; secret algorithms usually fall to the first competent attacker who reverse-engineers them.
+
+It also helps to separate encryption from its neighbours. **Hashing** (SHA-256, for example) produces a fixed-size fingerprint of data and cannot be reversed; it is for integrity and password storage, not secrecy. **Encoding** (Base64, URL encoding) merely re-represents data in another alphabet and hides nothing. **Digital signatures**, discussed below, prove who sent something and that it was not altered. Confusing these is the root of many security mistakes, including the classic error of "encrypting" passwords reversibly instead of hashing them.
+
+## Symmetric Encryption: One Key, Shared Secret
+
+In **symmetric encryption**, the same key encrypts and decrypts. Alice and Bob share a secret key; Alice scrambles the message with it, Bob unscrambles with the identical key, and an eavesdropper without the key sees only noise. The dominant algorithm today is **AES**, the Advanced Encryption Standard, adopted in 2001 after a public competition run by the US National Institute of Standards and Technology. AES operates on 128-bit blocks of data, applying repeated rounds of substitution and shuffling controlled by the key — 10, 12, or 14 rounds for 128-, 192-, and 256-bit keys respectively. Modern processors include dedicated AES instructions, so encryption runs at gigabytes per second with negligible cost. The other widely used symmetric cipher is **ChaCha20**, a stream cipher favoured on mobile devices for its speed in software.
+
+How a cipher is applied to messages longer than one block matters as much as the cipher itself; this is the **mode of operation**. Naïve modes leak patterns — encrypting identical blocks identically lets an attacker see the structure of the plaintext, famously visible when an image encrypted in ECB mode still shows its outlines. Modern practice uses **authenticated encryption** modes such as AES-GCM or ChaCha20-Poly1305, which produce, alongside the ciphertext, an authentication tag that detects any tampering. They also require a unique **nonce** (a number used once) for every message under the same key; reusing a nonce in GCM is catastrophic, leaking information that can expose the key itself. These details are exactly why developers should use high-level library APIs rather than assembling primitives by hand.
+
+Symmetric encryption is fast and, with adequate key length, effectively unbreakable by brute force. Its problem is not strength but logistics: **key distribution**. Before Alice can send Bob an encrypted message, they must somehow agree on a secret key over a channel the attacker might be watching. Meeting in person works for spies; it does not work for a browser connecting to a bank it has never visited. That single problem — how strangers establish a shared secret in public — is what asymmetric cryptography was invented to solve.
+
+<Callout title="Why 256-bit keys if 128 is already unbreakable?">
+A 128-bit key already puts brute force beyond physical possibility. 256-bit keys are chosen for margin: protection against future algorithmic improvements, multi-target attacks, and the theoretical halving of effective strength by quantum search algorithms. The cost is tiny, so systems take the insurance.
+</Callout>
+
+## Asymmetric Encryption: A Pair of Keys
+
+**Asymmetric** (or public-key) **cryptography**, introduced by Diffie and Hellman in 1976 and realised practically by Rivest, Shamir, and Adleman with RSA in 1977, gives each party two mathematically linked keys. The **public key** can be shared with the whole world; the **private key** never leaves its owner's control. What one key locks, only the other can unlock. Encrypt a message to Bob's public key and only Bob's private key can read it — no prior shared secret required. That solves the distribution problem at a stroke.
+
+RSA's security rests on the difficulty of factoring the product of two large prime numbers. Multiplying two 1024-bit primes is instant; factoring the resulting 2048-bit number back apart is, with known classical algorithms, infeasible. **Elliptic-curve cryptography (ECC)** achieves comparable security with far smaller keys — a 256-bit elliptic-curve key roughly matches a 3072-bit RSA key — by resting on the difficulty of reversing scalar multiplication on a curve.
+
+There is a catch: asymmetric operations are slow — orders of magnitude slower than AES — and can only encrypt small amounts of data directly. Nobody encrypts a video file with RSA. Instead, asymmetric cryptography is used for the two jobs only it can do: **establishing shared symmetric keys** between strangers, and **digital signatures**. A signature is produced by transforming a hash of the message with the private key; anyone with the public key can verify it, proving the message came from the key's owner and was not altered. Signatures are how software updates, certificates, and secure boot chains establish trust.
+
+A subtle but crucial point: a public key alone does not prove whose it is. If an attacker can substitute their public key for Bob's, Alice will happily encrypt to the attacker. Binding keys to identities is the job of **certificates** and the public-key infrastructure described below.
+
+## Diffie-Hellman: Agreeing on a Secret in Public
+
+The most elegant idea in the field is the **Diffie-Hellman key exchange**, which lets two parties create a shared secret over a channel everyone can hear, without ever transmitting the secret itself. Each side picks a private random number and publishes a value derived from it through a one-way mathematical operation. Each then combines the other's public value with their own private number, and — by the algebra of exponentiation, or of elliptic curves in the modern **ECDH** variant — both arrive at the identical shared secret. An eavesdropper sees both public values but cannot feasibly compute the secret from them.
+
+Modern protocols use **ephemeral** Diffie-Hellman: fresh key pairs for every session, discarded afterwards. This gives **forward secrecy** — even if a server's long-term private key is stolen years later, recordings of past sessions cannot be decrypted, because the session keys no longer exist anywhere. Forward secrecy is now expected of any serious encrypted service, and its absence is a legitimate reason to distrust one.
+
+## How HTTPS Combines Everything
+
+A single visit to a secure website exercises every idea above, in a sequence called the **TLS handshake**. TLS (Transport Layer Security) is the protocol behind the padlock and the "s" in HTTPS, and version 1.3, standardised in 2018, streamlined the process considerably.
+
+First, your browser says hello and lists the cryptographic options it supports. The server replies with its choice, its **certificate** — a document, signed by a trusted certificate authority, binding its domain name to its public key — and its ephemeral Diffie-Hellman public value. Your browser verifies the certificate chain up to a root authority it trusts, checks the domain matches and the certificate has not expired, and confirms the server proves possession of the matching private key by signing the handshake transcript. Both sides then derive the same session secret via ECDH, expand it into symmetric keys, and from that moment all application data — the page, your password, your card number — flows encrypted with fast authenticated symmetric encryption such as AES-GCM or ChaCha20-Poly1305.
+
+Notice the division of labour. Asymmetric cryptography and certificates solve identity and key agreement, once, at the start. Symmetric encryption does the heavy lifting for the actual data. Neither alone would work: symmetric-only cannot bootstrap trust between strangers, and asymmetric-only would be far too slow for bulk data. The same hybrid pattern appears in encrypted messaging (Signal's protocol, used by WhatsApp and others, adds ratcheting that refreshes keys continually), in SSH, in VPNs such as WireGuard, and in encrypted email standards.
+
+| Property | Symmetric | Asymmetric |
+| --- | --- | --- |
+| Keys | One shared secret | Public/private pair |
+| Speed | Very fast, hardware-accelerated | Slow, small data only |
+| Main algorithms | AES, ChaCha20 | RSA, elliptic curves (ECDH, Ed25519) |
+| Solves | Bulk data confidentiality | Key exchange, signatures, identity |
+| Key problem | Distributing the secret | Proving whose public key it is |
+| Typical key size | 128–256 bits | 256 bits (ECC) to 4096 bits (RSA) |
+
+<Callout title="Encryption protects data in transit and at rest — differently">
+TLS encrypts data moving across networks. Disk and database encryption protect stored data if hardware is stolen. End-to-end encryption goes further: only the endpoints hold keys, so even the service provider cannot read the content. Knowing which guarantee a product actually offers matters more than the word "encrypted" in its marketing.
+</Callout>
+
+## Where Encryption Fails in Practice
+
+Real-world breaches rarely break the mathematics; they break everything around it. Keys are stored next to the data they protect, generated with weak randomness, or committed to public code repositories. Certificates expire or are mis-issued. Implementations leak information through timing side channels, or accept invalid certificates silently. Users are phished into handing over passwords that encryption cannot protect once typed into the wrong site. And endpoints — the phone or laptop where plaintext must exist to be read — remain vulnerable to malware.
+
+The defences are correspondingly practical. Use standard protocols and maintained libraries; never design your own cipher. Generate keys with a proper random source and store them in dedicated key-management systems, separate from the data. Prefer authenticated encryption and forward-secret key exchange. Keep certificates automated and short-lived, as Let's Encrypt made normal. Hash passwords with a dedicated password-hashing function such as Argon2 or bcrypt, never with reversible encryption. Finally, remember metadata: encryption hides content, but who talked to whom, when, and how much can still be visible, and sometimes that is the sensitive part.
+
+A note on the future: a sufficiently large quantum computer running Shor's algorithm would break RSA and elliptic-curve cryptography, though not AES in any practical sense. The response is already under way — NIST standardised the first **post-quantum** algorithms in 2024, and major browsers and messaging apps are deploying hybrid key exchange that combines classical and post-quantum methods, so that recorded traffic stays safe even against tomorrow's machines.
+
+## Frequently Asked Questions
+
+### Can encrypted data ever be cracked?
+
+With modern algorithms and proper key lengths, brute force is physically infeasible, and no practical mathematical break of AES or ChaCha20 is known. Real attacks target implementations, key storage, weak passwords, and endpoints — which is why operational practice matters as much as algorithm choice.
+
+### What is the difference between encryption and hashing?
+
+Encryption is reversible with the key and protects confidentiality. Hashing is one-way: it produces a fingerprint for verifying integrity or storing passwords, and the original data cannot be recovered from the hash. Using one where the other belongs is a serious design error.
+
+### Why does my browser trust a website's certificate?
+
+Your browser and operating system ship with a list of trusted root certificate authorities. A site's certificate is signed, directly or through intermediates, by one of those roots, after the authority verifies the applicant controls the domain. If the chain, domain, or dates fail verification, the browser warns you.
+
+### What does end-to-end encryption actually guarantee?
+
+That only the communicating endpoints hold the keys, so the service relaying messages cannot read their content. It does not hide metadata, protect a compromised device, or stop a recipient from copying what you sent. It is a strong guarantee with specific, knowable limits.
+
+### Is 128-bit AES enough, or do I need 256-bit?
+
+128-bit AES is beyond brute-force reach and is approved for protecting classified information. 256-bit adds margin against future advances, including quantum search, at negligible cost, so it is the common default for new systems. Either is safe; key management will matter far more.
+
+## Conclusion
+
+Encryption works because mathematics provides one-way streets: operations that are easy forward and infeasible backward. Symmetric ciphers like AES use a shared secret to scramble bulk data at hardware speed, but cannot by themselves get that secret to a stranger. Asymmetric cryptography — RSA, elliptic curves, and Diffie-Hellman key exchange — solves distribution and identity, at the price of speed. Every secure connection you make is a hybrid: public-key methods and certificates establish who you are talking to and agree on fresh session keys, then symmetric authenticated encryption carries the conversation. Understand that division of labour, respect the operational details where real systems actually fail, and the padlock in your browser stops being a symbol and becomes a mechanism you can reason about.
+
+<ToolBox tools={['password-generator', 'ssl-checker', 'dns-lookup', 'url-parser', 'text-diff']} />

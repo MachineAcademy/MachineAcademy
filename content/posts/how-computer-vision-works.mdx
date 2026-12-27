@@ -1,0 +1,117 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Computer Vision Works: From Pixels to Understanding
+
+Computer vision lets machines extract meaning from images and video: recognizing faces, reading license plates, guiding warehouse robots, inspecting factory parts, assisting drivers, and flagging disease in medical scans. To a human, seeing feels instantaneous and effortless. To a computer, an image is just a grid of numbers — millions of pixel values with no labels attached — and every scrap of understanding must be computed from those numbers. The gap between raw pixels and "there is a pedestrian crossing the street" is one of the hardest problems in artificial intelligence, and closing it took decades of research, enormous datasets, and a revolution in neural network architecture.
+
+This guide explains how computer vision works, from image representation and classical feature detection to convolutional neural networks, transformers, detection, segmentation, and the training data that makes it all possible. It also covers where vision systems fail, why those failures matter, and how to evaluate them honestly.
+
+## What a computer actually sees
+
+A digital image is a rectangular array of pixels. A grayscale image stores one brightness value per pixel, typically from 0 for black to 255 for white. A color image stores three values per pixel — red, green, and blue intensities — so a modest 1920 by 1080 photograph contains over six million numbers. Video is a sequence of such arrays, thirty or sixty per second.
+
+Nothing in those numbers says "cat," "car," or "tumor." The same object produces wildly different pixel patterns depending on viewpoint, lighting, occlusion, scale, background, and camera. A white mug on a white table in shadow may share more pixel values with the table than with the same mug in sunlight. Vision is therefore an inverse problem: the three-dimensional world was projected onto a two-dimensional sensor, losing depth, material, and intent, and the algorithm must infer what was probably there. Human vision solves this with a lifetime of priors. Computer vision must learn its priors from data.
+
+<Callout title="The one-sentence summary">
+  Computer vision turns grids of pixel numbers into structured understanding — what is present, where it is, and what it is doing — by learning patterns at increasing levels of abstraction from large collections of labeled examples.
+</Callout>
+
+## The classical era: hand-designed features
+
+Before deep learning, researchers engineered features by hand. Edge detectors such as Sobel and Canny found boundaries where brightness changes sharply. Corner detectors found points where edges meet. Algorithms such as SIFT and HOG described local texture and gradient patterns in ways somewhat robust to scale and lighting. These features fed classical machine learning classifiers — support vector machines, random forests — that decided whether a window of the image contained a face, a pedestrian, or a digit.
+
+Classical methods achieved real successes: the Viola–Jones face detector ran in cameras in the 2000s, and optical character recognition read documents long before neural networks dominated. But hand-designed features plateaued. Every new object category demanded new engineering, performance crumbled under viewpoint and lighting changes, and accuracy on broad recognition benchmarks crept upward by small increments. The field needed representations learned from data rather than invented by researchers.
+
+## Convolutional neural networks: learning to see
+
+The breakthrough came from convolutional neural networks, or CNNs, an architecture with roots in the 1980s that became practical with large datasets and GPU computing. The landmark moment was 2012, when AlexNet won the ImageNet image classification competition by a wide margin, halving the error rate of the best classical methods. Within a few years, CNNs had taken over nearly every vision task.
+
+A convolution slides a small filter — a grid of learned weights, often 3 by 3 — across the image, computing a weighted sum at each position. Each filter learns to respond to a pattern: an edge at a particular angle, a color contrast, a texture. Stacking layers builds a hierarchy. Early layers detect edges and blobs. Middle layers combine them into corners, shapes, and object parts — an eye, a wheel, a window frame. Deep layers combine parts into whole objects and scenes. This hierarchy mirrors, loosely, the organization of the visual cortex, and it emerges from training rather than being programmed.
+
+Three design choices make CNNs work. Local connectivity means each neuron looks at a small patch, reflecting the fact that nearby pixels are more related than distant ones. Weight sharing means the same filter scans the whole image, so a cat's ear is detected wherever it appears, and the parameter count stays manageable. Pooling and strided convolutions gradually reduce spatial resolution, building tolerance to small shifts while expanding each neuron's receptive field — the region of the original image it can ultimately see. Modern architectures such as ResNet added skip connections that let networks grow hundreds of layers deep without training collapsing, and efficient families such as MobileNet and EfficientNet brought vision to phones.
+
+## Vision transformers: attention enters the picture
+
+Since 2020, vision transformers have challenged CNN dominance. A vision transformer cuts the image into patches — say 16 by 16 pixels each — embeds each patch as a vector, and processes the sequence with the same self-attention mechanism that powers large language models. Attention lets every patch directly weigh information from every other patch, capturing global context that CNNs build up only gradually through layers.
+
+Transformers tend to excel when training data is abundant, because they have fewer built-in assumptions about images and must learn structure from examples. CNNs retain advantages in data efficiency and speed on edge devices. In practice the field has hybridized: architectures borrow convolutional stems, attention blocks, and design lessons from both families. The deeper lesson is that representation learning — discovering useful features automatically — matters more than any single architecture.
+
+## The main vision tasks
+
+"Computer vision" is an umbrella over distinct problems, each with its own output format and difficulty.
+
+| Task | Output | Typical uses |
+| --- | --- | --- |
+| Image classification | One label for the whole image | Photo organization, content moderation |
+| Object detection | Bounding boxes with labels | Driving, retail, security, counting |
+| Semantic segmentation | A class for every pixel | Medical imaging, road scenes, agriculture |
+| Instance segmentation | Separate masks per object | Robotics, precise measurement |
+| Pose estimation | Keypoint locations | Fitness apps, animation, ergonomics |
+| Face recognition | Identity match from embeddings | Unlocking phones, access control |
+| OCR | Text extracted from images | Documents, receipts, plates |
+| Depth estimation | Distance per pixel | Robotics, augmented reality, driving |
+| Tracking | Object identities across video frames | Sports analysis, surveillance, traffic |
+
+Classification asks what is in the image. Detection asks what and where, drawing boxes. Segmentation asks for pixel-perfect boundaries. Each step demands more precise spatial understanding and more expensive training labels. A classification label takes a second to annotate; a segmentation mask can take minutes, which is why datasets for harder tasks are smaller and why techniques such as self-supervised learning matter so much.
+
+## How detection and segmentation work
+
+Modern detectors fall into two families. Two-stage detectors, exemplified by Faster R-CNN, first propose candidate regions likely to contain objects, then classify and refine each region — accurate but comparatively slow. One-stage detectors, exemplified by the YOLO family, predict boxes and classes in a single pass over the image, trading a little accuracy for the speed real-time applications need. Both rely on the same backbone networks that classification developed, a pattern repeated across vision: learn a strong general representation, then attach task-specific heads.
+
+Segmentation models such as U-Net use an encoder that compresses the image into abstract features and a decoder that expands back to full resolution, with skip connections preserving fine detail. U-Net's design, created for biomedical imaging, remains influential wherever precise boundaries matter and labeled data is scarce. Recent foundation models such as Segment Anything generalize further: trained on over a billion masks, they can segment almost any object given a point, box, or text prompt, shifting vision from training a model per task toward prompting a general one.
+
+## Training data: the real fuel
+
+Vision models are only as good as their training data. ImageNet, with over a million labeled images across a thousand categories, launched the deep learning era. Larger and more diverse datasets followed, along with the practice of pretraining: train a model on a huge general dataset, then fine-tune it on a smaller task-specific one. Transfer learning means a hospital with a few thousand labeled scans can start from features learned on millions of everyday images, because edges, textures, and shapes are universal even when the final task is specialized.
+
+Data augmentation artificially multiplies training examples by flipping, cropping, rotating, recoloring, and otherwise transforming images in ways that preserve their labels. This teaches invariance — the understanding that a cat is a cat upside down, in shadow, or partially cropped. Self-supervised methods go further, learning from unlabeled images by tasks such as predicting masked patches or matching differently augmented views of the same image. Because labeled data is expensive and unlabeled images are effectively infinite, self-supervision is reshaping how vision models are built.
+
+Data quality cuts both ways. Datasets carry the biases of their collection: faces skewed toward certain demographics, objects photographed in particular contexts, labels reflecting annotator assumptions. A model trained on such data inherits those skews, performing worse on underrepresented people, places, and conditions. Dataset curation is therefore not janitorial work; it is where much of a vision system's real behavior is decided.
+
+## From research to deployment
+
+A trained model must still run somewhere, often under tight constraints. A phone unlocking with a face, a camera inspecting bottles on a production line, and a car perceiving pedestrians all need answers in milliseconds, on limited power, without a network round trip. Engineers compress models through quantization — representing weights with fewer bits — pruning unimportant connections, and knowledge distillation, where a small student model learns to mimic a large teacher. Hardware accelerators, from phone neural engines to data-center GPUs, do the heavy arithmetic.
+
+Real systems also chain vision with other components. A driving stack fuses cameras with radar and lidar, tracks objects over time, predicts their motion, and plans around them. A document pipeline detects text regions, recognizes characters, then structures the result. Vision is rarely the whole product; it is the perceptual front end of a system whose other parts must handle its uncertainty gracefully.
+
+<Callout title="Confidence is not certainty">
+  Vision models output probabilities, and those probabilities are often poorly calibrated — a model can be 99 percent confident and wrong. Safety-critical systems must design for failure: thresholds, redundancy, human oversight, and graceful degradation.
+</Callout>
+
+## Where vision systems fail
+
+Vision failures are instructive because they differ from human errors. Models can be fooled by adversarial examples: imperceptible pixel changes, crafted mathematically, that flip a classification from panda to gibbon with high confidence. They lean on spurious correlations — classifying by background instead of object, so a boat on a trailer becomes a car, or a hospital's scanner artifacts become a disease signal. They degrade under distribution shift: snow, night, new camera angles, different countries' road signs, or any condition absent from training data. And they inherit demographic performance gaps when training data underrepresents some groups, with documented consequences in face recognition accuracy.
+
+These weaknesses share a root: models learn statistical patterns, not causal understanding. They do not know what a pedestrian is in the human sense; they know what pedestrian pixels usually look like in their training distribution. Robust deployment means testing on conditions matching the real deployment, monitoring performance after launch, keeping humans in the loop where errors are costly, and treating benchmark accuracy as a starting point rather than a guarantee.
+
+
+## Frequently asked questions
+
+### How much data does a computer vision model need?
+
+It depends on the task and on transfer learning. Training from scratch on a broad task needs hundreds of thousands to millions of labeled images. Fine-tuning a pretrained model on a narrow, consistent task — inspecting one product on one production line — can succeed with hundreds to a few thousand good examples, especially with augmentation.
+
+### What is the difference between computer vision and image processing?
+
+Image processing transforms images — sharpening, compressing, filtering, enhancing — without necessarily interpreting them. Computer vision interprets: identifying objects, measuring, tracking, deciding. Processing is often a preprocessing step inside a vision system.
+
+### Why do vision models need GPUs?
+
+Training involves billions of multiply-add operations over millions of images. GPUs perform thousands of such operations in parallel, turning months of CPU computation into days or hours. Inference is lighter and increasingly runs on phones and edge chips with dedicated neural accelerators.
+
+### Can computer vision work in the dark or through obstacles?
+
+Visible-light cameras cannot, but other sensors can. Thermal cameras see heat, lidar measures distance with laser pulses, radar works through fog and rain, and ultrasound images inside bodies. Modern perception systems fuse several sensors so each covers the others' blind spots.
+
+### Is face recognition the same as face detection?
+
+No. Detection finds that a face is present and where. Recognition determines whose face it is, by comparing a mathematical embedding of the face against enrolled identities. Detection is broadly uncontroversial; recognition raises serious privacy and bias concerns that have led to regulation and bans in some jurisdictions.
+
+## Conclusion
+
+Computer vision works by converting pixel grids into layers of learned abstraction: edges become textures, textures become parts, parts become objects, and objects become decisions. Convolutional networks discovered this hierarchy from data, transformers added global attention, and foundation models are now generalizing perception across tasks, increasingly fused with language. Behind every capability sits the same trio — architecture, compute, and above all data — and behind every failure sits a gap between the training distribution and the real world.
+
+Understanding these mechanics lets you judge vision claims soberly. Ask what data the model trained on, what conditions it was tested under, how it behaves when unsure, and what happens when it is wrong. The systems that deserve trust are not the ones with the highest benchmark scores, but the ones whose builders measured the right things, designed for failure, and kept improving after deployment. Seeing, for machines as for people, turns out to be less about the sensor than about everything learned from what it has seen before.
+
+<ToolBox tools={['image-compressor', 'bulk-image-resizer', 'image-size-checker', 'screen-recorder', 'video-trimmer']} />

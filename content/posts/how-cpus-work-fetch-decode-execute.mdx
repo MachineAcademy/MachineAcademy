@@ -1,0 +1,113 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How CPUs Work: Fetch, Decode, Execute and the Machinery of Speed
+
+The central processing unit is the component that turns stored programs into action. Every app you open, every calculation, every pixel of a game, and every packet your computer sends passes through a CPU executing billions of simple instructions per second. Yet the basic rhythm of that execution, described by John von Neumann in the 1940s, is almost childishly simple: fetch an instruction from memory, decode what it means, execute it, and repeat. The astonishing part is everything modern processors do to perform that loop faster — pipelining, predicting branches, executing instructions out of order, and caching data in layers of memory — without ever changing what the program observes.
+
+This guide explains how a CPU actually works, from transistors and registers up to multicore design. It covers the fetch-decode-execute cycle, the role of the clock, caches and the memory hierarchy, instruction sets, and the techniques that let a modern chip sustain several instructions per cycle. Whether you write software, choose hardware, or simply want the machine on your desk to stop being a black box, this is the mental model that makes performance behaviour explainable.
+
+## The Stored-Program Idea
+
+Before the stored-program computer, machines were rewired or reconfigured for each task. The von Neumann architecture changed everything by storing instructions and data in the same memory, as numbers. A program is a sequence of encoded instructions at known addresses; the CPU reads them one after another, and because instructions are just data, programs can be loaded, copied, generated, and even modified by other programs — the foundation of compilers, operating systems, and everything since.
+
+Inside the CPU, a small set of **registers** holds the values being worked on right now: general-purpose registers for numbers and addresses, a **program counter** (also called the instruction pointer) holding the address of the next instruction, a stack pointer, and status flags recording facts about the last operation, such as whether the result was zero. Registers are the fastest storage in the machine, accessed in a single cycle, but there are only dozens of them — which is why compilers work so hard to keep important values in registers and why the memory hierarchy below exists.
+
+Underneath, everything is built from **transistors** acting as electrically controlled switches, combined into logic gates, adders, multiplexers, and memory cells. A modern processor contains tens of billions of transistors etched at scales of a few nanometres. The **clock** is a metronome signal, billions of ticks per second — a 4 GHz processor ticks four billion times per second — coordinating when state changes. Clock speed alone, however, is a poor measure of performance: what matters is instructions completed per second, which is clock rate multiplied by instructions per cycle, and modern design focuses at least as much on the second factor as the first.
+
+## The Fetch-Decode-Execute Cycle
+
+At the heart of the processor is an endless loop with three classic stages.
+
+**Fetch.** The CPU reads the instruction stored at the address in the program counter, typically from the instruction cache, and advances the program counter to the next instruction. If the instruction is not in cache, the processor must wait for slower memory levels — a stall that the rest of the design works hard to hide.
+
+**Decode.** The instruction's bit pattern is interpreted: which operation is requested (add, load, compare, jump), which registers it reads, where the result goes, and whether it references memory. On x86 processors, instructions are variable-length and complex, so decoding is a substantial piece of hardware that translates them into simpler internal **micro-operations**; ARM processors use fixed-width, simpler instructions that decode more easily, one reason for their efficiency in phones. Either way, what executes internally is a stream of small, uniform operations.
+
+**Execute.** The operation runs. Arithmetic and logic go to the **ALU** (arithmetic logic unit) or floating-point units; loads and stores go to the memory system; branches redirect the program counter. Results are written back to registers, flags are updated, and the loop repeats with the next instruction.
+
+A tiny example makes this concrete. Consider adding two numbers held in registers and storing the result:
+
+```asm
+add  r3, r1, r2     ; r3 = r1 + r2
+cmp  r3, 100        ; compare r3 with 100, set flags
+jg   big            ; if greater, jump to address 'big'
+```
+
+The processor fetches the `add`, decodes it as a register-register addition, executes it in the ALU, and writes r3. It fetches the compare, subtracts internally, and records the outcome in flags. It fetches the conditional jump and, depending on the flags, either continues to the next instruction or redirects fetching to the target address. Every program you have ever run — browsers, databases, games — decomposes into billions of such steps. The elegance of computing is that so little machinery, repeated fast enough, does so much.
+
+<Callout title="One instruction is not one cycle">
+A single instruction may take several cycles to pass through the machine, while the machine completes several instructions per cycle overall. Latency (how long one instruction takes) and throughput (how many finish per cycle) are different quantities, and confusing them explains many wrong intuitions about performance.
+</Callout>
+
+## Pipelining: The Assembly Line
+
+If the CPU finished each instruction completely before fetching the next, most of its hardware would sit idle most of the time. **Pipelining** applies the assembly-line principle: while one instruction executes, the next is being decoded and the one after that fetched. A classic five-stage pipeline — fetch, decode, execute, memory access, write-back — can in principle complete one instruction per cycle once filled, even though each instruction spends five cycles inside.
+
+Pipelines create **hazards**. A data hazard occurs when an instruction needs a result the previous instruction has not yet produced; hardware forwarding paths and brief stalls resolve these. A control hazard occurs at branches: the processor does not know which instruction comes next until the branch resolves, several cycles later, by which time it has already fetched instructions down one path. Guessing wrong means flushing the pipeline and losing those cycles. Structural hazards arise when two instructions need the same hardware unit simultaneously. Modern processors run pipelines of 15 to 20 stages, with multiple instructions in flight per stage — a **superscalar** design that can fetch, decode, and execute four to eight instructions per cycle when the code allows.
+
+## Branch Prediction and Speculative Execution
+
+Because branches occur every few instructions in typical code, guessing their direction well is essential. **Branch predictors** are hardware pattern-recognition systems that remember the history of each branch and of recent branch outcomes globally, predicting taken or not-taken with accuracy often above 95 percent. The processor then **speculatively executes** down the predicted path. If the prediction was right, the work stands and no time was lost; if wrong, the speculative results are discarded and fetching restarts on the correct path.
+
+Speculation extends further in **out-of-order execution**. Rather than executing strictly in program order, the processor looks ahead through a window of hundreds of instructions, executes whichever have their inputs ready — a load that misses cache need not block independent arithmetic behind it — and retires results in order so the program observes correct behaviour. Register renaming removes false dependencies caused by reused register names. The result is a machine that internally behaves like a dataflow engine while externally honouring the simple sequential model programmers rely on.
+
+This machinery has a shadow side. In 2018, the Spectre and Meltdown vulnerabilities showed that speculative execution leaves measurable traces in caches, allowing attackers to infer data the processor touched speculatively but architecturally discarded. The industry responded with hardware and software mitigations, some costing performance, and the episode permanently changed how processor security is evaluated: microarchitectural behaviour, not just the instruction set, is part of the security surface.
+
+## Caches and the Memory Hierarchy
+
+A CPU can execute an instruction in a fraction of a nanosecond, but fetching data from main memory (RAM) takes roughly a hundred nanoseconds — hundreds of cycles during which the processor would starve. The solution is a **memory hierarchy** of caches: small, fast memories holding copies of recently and frequently used data, exploiting the locality principles that programs tend to reuse data soon (temporal locality) and access neighbouring addresses (spatial locality).
+
+| Level | Typical size | Typical latency | Notes |
+| --- | --- | --- | --- |
+| Registers | Dozens of values | 1 cycle | Named directly by instructions |
+| L1 cache | 32–64 KB per core | ~4 cycles | Split into instruction and data caches |
+| L2 cache | 256 KB – 2 MB per core | ~12 cycles | Private to each core |
+| L3 cache | 8–64 MB shared | ~40 cycles | Shared across cores |
+| RAM (DRAM) | 8–64 GB | ~200 cycles | Main memory |
+| SSD storage | 256 GB and up | ~100,000 cycles | Persistent, not directly executable |
+
+When data is found in cache, a **hit**, execution proceeds; a **miss** fetches from the next level, bringing a whole 64-byte **cache line** because neighbours are likely needed soon. Hardware **prefetchers** watch access patterns and fetch ahead of demand. This hierarchy explains a great deal of real-world performance: sequential array scans are fast, pointer-chasing through scattered linked lists is slow, and data layouts that respect cache lines can beat algorithmically fancier approaches. It also explains why adding RAM does not speed up a program whose working set already fits, and why cache size appears in processor specifications alongside clock speed.
+
+## Instruction Sets: x86, ARM and RISC-V
+
+The **instruction set architecture (ISA)** is the contract between software and hardware: the instructions, registers, and behaviours a program may rely on. **x86-64**, from Intel and AMD, dominates desktop and server computing, carrying decades of backward compatibility and complex variable-length instructions that hardware decodes into micro-operations. **ARM**, licensed widely and dominant in phones, tablets, and increasingly laptops and servers, uses simpler fixed-width instructions and a design heritage of power efficiency. **RISC-V** is an open standard ISA, free to implement, growing in embedded systems, research, and specialised accelerators.
+
+The old RISC-versus-CISC debate has largely dissolved in implementation: modern x86 chips are RISC-like internally, and modern ARM chips are as superscalar and speculative as any x86. What differentiates them today is ecosystem, licensing, power targets, and the quality of each specific design.
+
+## Multicore, Threads and Parallelism
+
+For decades performance grew mainly through clock speed and instructions per cycle. Around the mid-2000s, power and heat walls ended easy frequency scaling: doubling clock speed more than doubles power consumption, and chips would melt. The industry pivoted to **multicore** designs — many complete processors on one chip — and performance growth became a software problem of parallelism. A modern desktop CPU might have 8 to 24 cores; server parts exceed 100.
+
+Each core may also present two hardware **threads** through simultaneous multithreading (Intel's Hyper-Threading), sharing execution units so that when one thread stalls on memory, the other uses the idle capacity. The operating system schedules software threads across these hardware threads, and programs that parallelise well — rendering, compilation, data processing, serving many requests — scale with core count, while inherently sequential work still depends on single-core speed. Amdahl's law quantifies the ceiling: if 10 percent of a program is sequential, no number of cores can speed it up more than tenfold. This is why single-thread performance still headlines processor reviews even in the many-core era.
+
+<Callout title="Why your program is slow is usually a CPU story">
+The common culprits map directly to this architecture: cache misses from scattered data, branch mispredictions from unpredictable conditions, insufficient parallelism on multicore hardware, and memory bandwidth saturation. Profiling tools exist to tell you which one you have — guessing rarely works.
+</Callout>
+
+## Frequently Asked Questions
+
+### What does clock speed actually tell me?
+
+It tells you how many cycles occur per second, but not how much work each cycle completes. A modern 3 GHz processor vastly outperforms a 4 GHz processor from fifteen years ago because it executes more instructions per cycle and predicts and caches far better. Compare benchmarks for your workload, not gigahertz alone.
+
+### Why do CPUs have so many cache levels?
+
+Each level trades size for speed. Small caches can be built close to the core with very low latency but hold little; large caches hold more but respond slower. Layering them means most accesses are served quickly while total capacity remains substantial, approximating the speed of the smallest with the size of the largest.
+
+### What is the difference between a core and a thread?
+
+A core is a complete physical processor. A hardware thread is a stream of instructions a core can track; with simultaneous multithreading, one core interleaves two threads to use execution units that would otherwise idle during stalls. Two threads on one core are worth considerably less than two cores.
+
+### How does the CPU know where a program starts?
+
+The operating system's loader maps the executable into memory, sets up the stack and registers, and sets the program counter to the entry point address recorded in the executable file. From there the fetch-decode-execute loop takes over, and library startup code eventually calls your main function.
+
+### Do GPUs replace CPUs?
+
+No; they complement them. CPUs excel at sequential, branchy, latency-sensitive work with a few powerful cores. GPUs excel at massively parallel, uniform work with thousands of simple cores. Systems use CPUs to run the operating system and logic, offloading graphics, AI training, and similar throughput workloads to GPUs.
+
+## Conclusion
+
+A CPU is a machine for repeating a simple loop at extraordinary speed and with extraordinary cleverness. It fetches instructions from memory, decodes them into operations, and executes them — but pipelined so stages overlap, superscalar so several instructions proceed together, speculative so branches do not stall the flow, out of order so slow memory does not block ready work, and cached so data is usually a few cycles away rather than hundreds. Multicore designs multiply the whole apparatus when software can parallelise. Hold this model in mind and hardware specifications become meaningful, performance mysteries become diagnosable, and the billions of instructions beneath every keystroke become something you can reason about rather than merely marvel at.
+
+<ToolBox tools={['data-size-converter', 'json-formatter', 'text-diff', 'word-counter', 'slug-generator']} />

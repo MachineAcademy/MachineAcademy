@@ -1,0 +1,105 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# Neural Networks Explained From Scratch: Neurons, Weights and Learning
+
+Neural networks are the engine inside image recognition, speech transcription, translation, recommendation systems, and large language models. Yet the core idea, stripped of hype, is almost disarmingly simple: a neural network is a mathematical function built from many small, adjustable pieces, whose adjustable numbers are tuned by showing it examples and nudging those numbers whenever its answer is wrong. Everything else — depth, transformers, billions of parameters — is scale and engineering built on that foundation.
+
+This guide builds the idea from zero. We will start with a single artificial neuron, combine neurons into layers, see how a network turns inputs into predictions, and then tackle the crucial question of how it learns: loss functions, gradient descent, and backpropagation. Along the way we will cover activation functions, overfitting, the main architectural families, and why hardware and data mattered as much as the mathematics. No prior machine-learning knowledge is assumed — just comfort with the idea that a function takes numbers in and produces numbers out.
+
+## The Artificial Neuron: A Weighted Vote
+
+An artificial neuron receives several input numbers, multiplies each by a **weight** expressing how much that input matters, adds them up along with a **bias** term, and passes the result through an **activation function** that decides the output. In symbols, for inputs x1, x2, x3 with weights w1, w2, w3 and bias b, the neuron computes a weighted sum z = w1x1 + w2x2 + w3x3 + b, then outputs f(z).
+
+A concrete example helps. Suppose a neuron predicts whether a house will sell quickly, from inputs like price relative to the neighbourhood, days of marketing, and number of photos in the listing. A negative weight on relative price says higher prices slow sales; a positive weight on photos says good presentation helps. The bias sets the baseline tendency before any evidence arrives. Before training, the weights are random and the prediction is meaningless; learning is the process of adjusting weights and bias until the neuron's vote correlates with reality.
+
+The activation function is what makes the whole enterprise interesting. Without it, stacking neurons would accomplish nothing: a weighted sum of weighted sums is still just a weighted sum, so a thousand-layer network would collapse into the equivalent of a single neuron, able to draw only straight-line boundaries between categories. Non-linear activations break that collapse, letting networks model curved, interacting relationships — the difference between "price matters" and "price matters only when the location is poor". Common choices include the **sigmoid**, which squashes output into the range 0 to 1 and suits probabilities; **tanh**, ranging from -1 to 1; and **ReLU**, the rectified linear unit, defined as max(0, z), whose simplicity and reliability made deep networks practical to train. Modern variants such as GELU refine ReLU's sharp corner and are standard in transformer models.
+
+<Callout title="The brain analogy is loose">
+Artificial neurons borrow vocabulary from neuroscience, not mechanics. Real neurons spike, adapt, and connect in ways no production network imitates. Neural networks are better understood as differentiable function approximators — curve-fitting machines of extraordinary flexibility — than as synthetic brains.
+</Callout>
+
+## Layers: From Inputs to Predictions
+
+Neurons are organised into **layers**. The **input layer** simply holds the raw numbers describing an example: pixel brightnesses for an image, measurements for a patient, token embeddings for text. One or more **hidden layers** transform those numbers step by step, each neuron in a layer receiving outputs from the previous layer. The **output layer** produces the answer in the shape the task requires: one number for a price prediction, or one score per category for classification, usually converted by the **softmax** function into probabilities that sum to one.
+
+When every neuron connects to every neuron in the next layer, the layer is called **fully connected** or dense, and the whole structure is a multilayer perceptron. The computation of passing data through the network is the **forward pass**, and it is, mechanically, a sequence of matrix multiplications interleaved with activation functions. That is why graphics processors transformed the field: GPUs are engines for doing enormous numbers of multiply-add operations in parallel, which is precisely what a forward pass is.
+
+Depth — many hidden layers — is what "deep learning" refers to, and it buys **hierarchical representation**. In an image network, early layers respond to edges and colour contrasts, middle layers combine edges into textures and parts like eyes or wheels, and later layers assemble parts into objects. Nobody programmes these features; they emerge because they are useful intermediate steps for minimising prediction error. This automatic feature learning is the decisive advantage over classical machine learning, where engineers hand-designed the input features and the model's ceiling was set by their imagination.
+
+A classic theorem, the **universal approximation theorem**, says a network with even one sufficiently wide hidden layer can approximate any reasonable continuous function. In practice, depth is far more parameter-efficient than width for the structured functions real data requires, which is why modern networks are deep rather than merely wide — dozens to hundreds of layers, with architectural tricks such as residual connections keeping training stable.
+
+## How Networks Learn: Loss, Gradients and Backpropagation
+
+A network with random weights predicts nonsense. Learning means adjusting millions or billions of weights so predictions improve, and the procedure has three ingredients: a way to measure wrongness, a way to compute each weight's contribution to that wrongness, and a rule for nudging weights in the right direction.
+
+The measure of wrongness is the **loss function**. For predicting numbers, mean squared error averages the squared difference between prediction and truth. For classification, **cross-entropy loss** penalises the model according to how little probability it assigned to the correct class — confidently wrong answers are punished severely, which is exactly the pressure we want. Training data provides examples with known answers; the average loss over those examples is the single number the whole training process tries to minimise.
+
+The nudging rule is **gradient descent**. Imagine the loss as a landscape over the space of all possible weight settings, and the current weights as a point on that landscape. The **gradient** points in the direction of steepest increase; stepping a small distance in the opposite direction reduces the loss. The step size is the **learning rate**, arguably the most important hyperparameter in deep learning: too large and training diverges or bounces around chaotically, too small and it crawls. Modern optimisers such as **Adam** adapt the step size per weight using running averages of past gradients, making training far more forgiving than plain gradient descent.
+
+Computing the gradient for every weight efficiently is the job of **backpropagation**, an application of calculus's chain rule that works backwards through the layers. The forward pass records intermediate values; the backward pass then asks, for each weight, "if I had been slightly larger, how would the final loss have changed?", propagating error signals from the output back to the input. Backpropagation computes all gradients in roughly the cost of one extra forward pass, which is the algorithmic miracle that makes training huge networks feasible. It was popularised in 1986 by Rumelhart, Hinton, and Williams, and every framework today — PyTorch, TensorFlow, JAX — automates it through automatic differentiation, so practitioners define the forward computation and receive gradients for free.
+
+Training proceeds in **mini-batches**: small groups of examples, often 32 to 1024, whose average gradient drives one update. One full pass over the dataset is an **epoch**, and training may run for a few epochs on huge datasets or hundreds on small ones. The data is split into training, validation, and test sets, so that performance can be measured on examples the network has never seen — the only performance that matters.
+
+| Concept | Role | Everyday analogy |
+| --- | --- | --- |
+| Weight | How much an input matters | Volume knob for one instrument |
+| Bias | Baseline tendency | Default assumption before evidence |
+| Activation | Non-linear decision shape | A dimmer that only turns one way |
+| Loss function | Measures wrongness | Score the training tries to lower |
+| Gradient | Direction of steepest increase | Slope of the hillside under your feet |
+| Learning rate | Step size per update | Stride length while descending |
+| Epoch | One pass over all training data | One full round of practice problems |
+| Backpropagation | Computes every weight's gradient | Assigning blame fairly across the team |
+
+## Overfitting, Regularisation and Generalisation
+
+A network with enough parameters can memorise its training data, including its noise and accidents, while performing poorly on new examples. This failure, **overfitting**, is the central tension of machine learning: capacity to fit versus ability to generalise. Its signature is training loss falling while validation loss rises.
+
+The defences form a toolkit. **More data** is the most reliable cure, which is why dataset scale drives the field. **Data augmentation** artificially expands data with label-preserving transformations — flipped and cropped images, for instance. **Weight decay** penalises large weights, favouring simpler functions. **Dropout** randomly switches off neurons during training, preventing fragile co-dependencies. **Early stopping** halts training when validation performance plateaus. Modern architectures add normalisation layers that stabilise the statistics flowing through the network. Interestingly, very large networks trained on very large datasets often generalise better than classical theory predicted — a phenomenon researchers call double descent — but the practical discipline of held-out validation remains non-negotiable.
+
+<Callout title="Parameters are not knowledge">
+A model with ten billion parameters has ten billion adjustable numbers, not ten billion facts. Knowledge is distributed across the weights in patterns no one can read directly, which is why inspecting, editing, or guaranteeing a network's behaviour is fundamentally harder than inspecting ordinary code.
+</Callout>
+
+## The Main Architectural Families
+
+Different data shapes call for different wiring. **Convolutional neural networks (CNNs)** exploit the structure of images: small filters slide across the picture detecting the same pattern everywhere, sharing weights and building spatial hierarchies. CNNs powered the image-recognition breakthroughs of the 2010s, beginning with AlexNet's 2012 ImageNet victory, and remain efficient for vision tasks.
+
+**Recurrent neural networks (RNNs)** process sequences step by step, carrying a hidden state that summarises what has been seen; variants such as LSTMs long dominated speech and translation. **Transformers**, introduced in 2017, replaced recurrence with **attention**, letting every element of a sequence directly weigh every other element's relevance, in parallel. That parallelism suited GPUs perfectly and scaled gracefully, which is why transformers now underpin large language models, modern vision systems, protein-structure prediction, and much else. Generative families — variational autoencoders, generative adversarial networks, and diffusion models — learn to produce new data resembling their training distribution, powering image and audio generation.
+
+The pattern across families is consistent: inductive bias matched to data structure, plus scale. Architecture determines what patterns are easy to learn; data and compute determine how well they are learned. The bitter lesson of the field, as researcher Rich Sutton framed it, is that general methods leveraging computation tend to beat hand-crafted cleverness in the long run — a lesson each architectural generation has relearned.
+
+## Training in Practice: Data, Compute and Cost
+
+Training a serious network is an industrial process. Data must be collected, cleaned, deduplicated, and often labelled; label quality caps model quality no matter the architecture. Compute is rented or owned in clusters of GPUs or specialised accelerators, and the largest training runs consume megawatts and cost millions of dollars, which concentrates frontier development in a few organisations and raises real questions about energy and access. Techniques such as mixed-precision arithmetic, gradient checkpointing, and distributed data parallelism exist to squeeze more learning from the same hardware.
+
+Inference — using a trained network — is far cheaper than training but happens at enormous volume, so efficiency still matters: quantisation shrinks weights to fewer bits, distillation trains a small model to imitate a large one, and pruning removes unimportant connections.
+
+## Frequently Asked Questions
+
+### How is a neural network different from traditional programming?
+
+In traditional programming, a human writes explicit rules. A neural network's rules are implicit in its weights, discovered by optimising against examples. That makes it powerful for pattern-rich tasks like vision and language, but harder to inspect, debug, and guarantee than hand-written logic.
+
+### How much data does a neural network need?
+
+It depends on the task and on transfer learning. Training from scratch on images or language takes millions to trillions of examples. Fine-tuning a pretrained model on a specific task can work with hundreds or thousands of examples, because most general knowledge is already in the weights.
+
+### Why do neural networks need GPUs?
+
+Training is dominated by matrix multiplication — vast numbers of independent multiply-add operations. GPUs perform these in massive parallel, far faster and more energy-efficiently than CPUs for this workload. The same property made GPUs central to both deep learning's rise and its cost structure.
+
+### What is the difference between machine learning and deep learning?
+
+Machine learning is the broader field of systems that improve from data, including decision trees, regression, and support vector machines. Deep learning is the subfield using multi-layer neural networks that learn their own features. All deep learning is machine learning; most machine learning is not deep.
+
+### Can a neural network explain its decisions?
+
+Not natively. Techniques such as saliency maps, feature attribution, and probing can offer partial insight, and smaller models can be distilled for interpretability, but a large network's reasoning is distributed across its weights. For high-stakes decisions, this motivates careful validation, human oversight, and sometimes choosing simpler models.
+
+## Conclusion
+
+A neural network is a layered function of weighted sums and non-linear activations, and learning is the disciplined adjustment of its weights to reduce a measured loss, using gradients computed by backpropagation and applied by optimisers like Adam. Depth lets networks build hierarchical features no one programmed; data scale and GPU compute let those features become remarkably capable; regularisation and honest validation keep capacity from collapsing into memorisation. CNNs, RNNs, transformers, and diffusion models are variations on this single theme, each wiring the same basic neuron to suit a kind of data. Understand the neuron, the forward pass, the loss, and the gradient, and the rest of modern AI — however large it grows — remains legible as engineering built on these foundations.
+
+<ToolBox tools={['image-size-checker', 'bulk-image-resizer', 'word-counter', 'reading-time-calculator', 'plagiarism-checker']} />
