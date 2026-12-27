@@ -9,9 +9,9 @@ const newest = (list: typeof posts) => list.map((post) => post.updated ?? post.d
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
-    { url: absoluteUrl('/'), lastModified: newest(posts) },
-    { url: absoluteUrl('/about/') },
-    ...posts.map((post) => ({ url: absoluteUrl(`/posts/${post.slug}/`), lastModified: post.updated ?? post.date, images: [imageUrl(post.image).replace(/&/g, '&amp;')] })),
+    { url: absoluteUrl('/'), lastModified: newest(posts), changeFrequency: 'daily', priority: 1 },
+    ...['/about/','/contact/','/privacy-policy/','/disclaimer/','/terms/'].map((path) => ({ url: absoluteUrl(path), changeFrequency: 'monthly' as const, priority: 0.5 })),
+    ...posts.map((post) => ({ url: absoluteUrl(`/posts/${post.slug}/`), lastModified: post.updated ?? post.date, images: [imageUrl(post.image).replace(/&/g, '&amp;')], changeFrequency: 'monthly' as const, priority: 0.8 })),
     ...topics.map((topic) => ({ url: absoluteUrl(topicPath(topic.name)), lastModified: newest(posts.filter((post) => post.category === topic.name)) })),
     ...authors.map((author) => ({ url: absoluteUrl(authorPath(author.name)), lastModified: newest(posts.filter((post) => post.author === author.name)) })),
   ];
