@@ -29,6 +29,9 @@ def font(size,bold=True):
     return ImageFont.load_default()
 
 def cover(slug,title,cat):
+    out=os.path.join(ROOT,f"public/images/{slug}.jpg")
+    if os.path.exists(out) and os.path.getsize(out)>20000:
+        print("keep existing AI image",out); return
     seed=int(hashlib.md5(slug.encode()).hexdigest()[:8],16); rnd=random.Random(seed)
     bg,acc=PALETTES[seed%len(PALETTES)]; W,H=1600,900
     img=Image.new("RGB",(W,H),bg); d=ImageDraw.Draw(img,"RGBA")
