@@ -1,0 +1,5 @@
+# MachineAcademy — 1,000-post plan
+Target: 1,000 research-quality English CS/technology posts. Done: 38 (2026-12-29: +8 AI/data batch — transformers, RAG, recommendation systems, generative vs discriminative AI, speech recognition, vector databases, AI agents, prompt engineering; incl. 10 MeridianParagon brand posts). Remaining: 962.
+Cadence suggestion: 8/day = ~122 days (finish ~2027-04-30). No regular posting schedule is active yet — awaiting go-ahead to start the daily schedule; next 24 topics are mapped in workspace/proactivity/2026-12-28-morning/machineacademy-posting-plan.md. Categories: Artificial Intelligence, Computer Science, Internet & Security, Software & Apps, Tech How-To (~200 each).
+Per post: MDX with Callout/ToolBox components, local generated image public/images/<slug>.jpg (1600x900, <300KB), 2-3 internal links, exactly 5 rotating meridianparagon.com tool links at end, no contact info, no interest topics.
+Add post: create content/posts/<slug>.mdx, import + entry in content/posts.ts, image in public/images/.
