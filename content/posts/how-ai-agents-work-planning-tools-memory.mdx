@@ -1,0 +1,135 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How AI Agents Work: Planning, Tools, Memory and Control
+
+"AI agent" is one of the most used and least precisely defined phrases in software. Vendors apply it to everything from a chatbot with a search button to systems that browse the web, write code, and open pull requests. Behind the marketing is a real architecture: a large language model that does not merely reply to a prompt, but pursues a goal over multiple steps, calling tools, observing results, and updating its plan until the task is done or it cannot proceed.
+
+This guide explains what separates agents from chatbots, the loop that drives them, tool calling, planning strategies, memory, multi-agent patterns, guardrails, and the reliability, cost, and security problems that decide whether an agent is useful or just a demo.
+
+## Chatbot versus agent: where the line sits
+
+A chatbot is a text generator: you send a message, it replies, and control returns to you. Even a capable chatbot is reactive, doing one thing per input. If it lacks information, it guesses, refuses, or asks you for it.
+
+An agent adds three ingredients. First, tools: functions it can invoke to search the web, query a database, run code, or call APIs. Second, a loop, so one step's output becomes the next step's input with no human typing in between. Third, autonomy over sequencing: the model decides which tool to call, with what arguments, in what order, and when to stop.
+
+Autonomy is a spectrum. In a fixed workflow, engineers hard-code every step and the model only fills in text. In the middle, the model chooses among predefined routes. At the far end, an open-ended agent gets a goal and a toolbox and improvises. Most production systems that work live in the middle, because every freedom granted to the model is also a new way for it to go wrong. That trade-off is the central idea in agent design.
+
+<Callout title="The one-sentence summary">
+  An AI agent is a language model placed inside a control loop with tools, memory, and a stopping condition, so that it can pursue a goal across many steps instead of answering one prompt at a time.
+</Callout>
+
+## The agent loop: perceive, plan, act, observe
+
+Every agent framework reduces to the same cycle. The system assembles the goal, instructions, relevant memory, and tool descriptions. The model produces its next move: a tool call or a final answer. If it is a tool call, the surrounding software executes it and returns the result as an observation. The model reads that, updates its understanding, and decides the next move. This repeats until the task is complete, a step limit or budget runs out, or an error forces a stop.
+
+This is what makes agents feel different. Asked why a website is slow, a chatbot can only speculate. An agent with monitoring tools can check error rates, read deployment logs, find slow database queries, correlate the timing, and answer from observations it gathered itself. The intelligence is in the combination of model, tools, and loop.
+
+The loop also explains the failures. An early misunderstanding can send a run down a wrong path. The model can loop, retrying a failing call with slightly different arguments. And because observations return as text, malicious instructions planted in a page or document enter the model's context and may steer it. Good agent engineering is mostly managing these risks.
+
+## Tool calling: how the model touches the world
+
+Tool calling, also called function calling, is less magical than it looks. The model never executes anything. The developer describes each tool in a structured schema: its name, what it does, and its parameters and their types. To use a tool, the model generates a structured request, typically JSON, naming the tool and supplying arguments. The host application validates it, runs the real function, and returns the result as a new message.
+
+A weather tool might accept a city and return a forecast. Asked whether tomorrow's picnic is wise, the model calls it with the city, the application fetches real data, and the model answers from the forecast. The user sees a model that checked the weather; mechanically, it wrote a small structured document and read the reply.
+
+Details matter. Tool descriptions are effectively prompts: vague ones cause wrong choices and malformed arguments, precise ones with examples improve reliability. Hundreds of tools at once degrade selection, so mature systems expose only those relevant to the current phase, or let the agent search a catalog first. Results should be compact and structured, since every returned character consumes context. Dangerous operations should be separated from safe ones, and destructive tools should require confirmation.
+
+## Planning: ReAct, plan-and-execute, and reflection
+
+Research offers a few canonical planning patterns, and most real systems blend them.
+
+ReAct, short for Reasoning and Acting, comes from a 2022 paper. The model alternates brief reasoning with actions: think, call a tool, observe, think again. Interleaving reasoning with action makes it adaptive; a useless search result can trigger a new strategy. But ReAct can wander, since the model never commits to an overall plan and may lose sight of the goal.
+
+Plan-and-execute does the opposite. The model writes a complete plan first, then executes it step by step, sometimes with a cheaper model. Progress is structured, visible, and reviewable before anything happens. The weakness is brittleness: reality often refuses to match the plan, so good implementations re-plan when a step fails.
+
+Reflection adds self-critique. After a draft or run, the model, or a second model as critic, reviews the work against the goal and revises it. Frameworks such as Reflexion store lessons from failures for the next attempt. Reflection helps on checkable tasks, like code that must pass tests, but costs time and tokens, and a critic can talk itself out of a correct answer. It works best with concrete feedback, such as test results, not pure opinion.
+
+| Approach | How it decides | Strengths | Weaknesses |
+| --- | --- | --- | --- |
+| ReAct | Think, act, observe, repeat | Adaptive, simple, good for exploration | Can wander, lose the goal, loop |
+| Plan-and-execute | Write a full plan, then follow it | Structured, reviewable, predictable | Brittle when reality differs from the plan |
+| Reflection | Draft, critique, revise | Higher quality on checkable tasks | Slower, costlier, critic can be wrong |
+| Fixed workflow | Engineers define every step | Most reliable and cheapest | Least flexible, more upfront design |
+
+The strongest production agents are hybrids: fixed workflows for predictable parts, model decisions at genuine branch points, and verification at the end. Open-ended autonomy suits only tasks whose path cannot be known in advance, such as research or debugging unfamiliar code.
+
+## Memory: context, episodic, and semantic
+
+An agent without memory is a loop with amnesia. Its memory comes in several forms.
+
+Working memory is the context window: the goal, conversation, and recent tool results in the prompt. It is exact but size-limited and gone when the session ends. Long runs generate huge transcripts, so systems summarize older steps, drop bulky tool outputs, and keep compact state, such as a task list, instead of raw history.
+
+Episodic memory stores past experiences: previous runs, what was tried, what worked or failed. Retrieving relevant episodes before a new task lets an agent improve at a recurring job without retraining the model.
+
+Semantic memory stores facts in retrievable form, usually a vector database. Documents are chunked, embedded, and indexed so queries find similar passages. This is retrieval-augmented generation inside an agent, for looking up policies, documentation, or customer records. Quality hinges on retrieving the right passages; bad retrieval means confidently acting on irrelevant information.
+
+Procedural memory is the agent's instructions and skills: system prompts, tool definitions, and playbooks, changed rarely and deliberately. The categories fail differently: working memory by overflow, episodic by the wrong lesson, semantic by the wrong facts, procedural by a bad instruction poisoning every run.
+
+## Multi-agent patterns
+
+Multi-agent systems assign roles to different model instances: a planner decomposes the goal, workers execute subtasks in parallel, a researcher gathers sources, a writer drafts, a reviewer checks. Specialized prompts beat one giant prompt, parallel workers save time, and a reviewer with fresh context catches errors the author misses.
+
+But every handoff can lose information, and coordination costs tokens and latency. Multi-agent setups shine when subtasks are independent and parallelizable, such as researching many sources, and disappoint on tightly coupled tasks, where one agent with good tools is better. Start with one agent, measure its failures, and add a second only to fix a specific one, such as missing independent verification.
+
+## Guardrails and human-in-the-loop
+
+Because agents act, they need controls chatbots do not: step limits and budgets, allow-lists of tools and destinations, validation of arguments before execution, output filters, and sandboxing so code runs isolated from production secrets.
+
+The most important guardrail is often a human. Human-in-the-loop design requires approval at moments of consequence: sending an email, spending money, modifying records, publishing. Done well, the interface shows exactly what the agent proposes, with evidence, and makes approval, editing, or rejection easy. Done badly, approval fatigue makes people click through everything, an illusion of oversight worse than none. Choose the few points where human judgment adds most value, and let the agent run freely on read-only, reversible actions.
+
+<Callout title="Design for reversibility">
+  The safest agents are not the ones with the most restrictions, but the ones whose actions are easy to undo. Prefer drafts over sends, branches over direct commits, and soft deletes over permanent ones, and autonomy becomes far less risky.
+</Callout>
+
+## Evaluation, reliability, and the compounding error problem
+
+Agents produce trajectories, not just answers, so they are hard to evaluate. Two runs on one task may take different paths; a run can succeed by luck or fail from one early slip. Serious evaluation measures end-to-end success on representative tasks, repeated, alongside cost, latency, and human interventions. Inspecting failure transcripts is essential, since aggregate scores hide whether the fault is planning, tools, retrieval, or the model.
+
+The deepest issue is compounding error. If each step succeeds with 95 percent probability, a twenty-step task succeeds only about 36 percent of the time, assuming independence. Real steps are not independent and recovery is sometimes possible, but the arithmetic shows why long-horizon autonomy is fragile, and why shorter chains, verified intermediate results, and checkable steps matter more than raw intelligence. It also explains cost: many model calls per task can make a trivial-looking job orders of magnitude pricier than one chatbot reply. Budget for retries, verification, and review, not just the happy path.
+
+## Security: prompt injection through tools
+
+The central threat is prompt injection: instructions smuggled into content the model reads. A chatbot reading a malicious page might repeat something odd; an agent might follow the planted instruction to exfiltrate data, send a message, or call a destructive tool. Tool results, emails, documents, and pages all enter the context as text, so the model can struggle to tell its principals' instructions from instructions embedded in data.
+
+Defenses must be layered. Treat tool output as untrusted data, never commands. Grant minimum permissions with narrowly scoped credentials. Require approval for irreversible or externally visible actions. Validate tool calls against policy in ordinary code, outside the model, so a manipulated model cannot exceed its authority. Log everything. An agent with broad tools and permissions is a powerful insider; secure it like one.
+
+## Where agents work today, and where the hype runs ahead
+
+Agents earn their keep in bounded, verifiable domains. Coding assistants work because tests provide ground truth. Research agents work because a human reads the result. Support agents with narrow tools and escalation paths work because the action space is small. Data agents work when queries are read-only and results checkable.
+
+Hype runs ahead on long, open-ended, irreversible, hard-to-verify tasks: fully autonomous businesses, unsupervised negotiation, agents managing agents. There, compounding errors, cost, and security risks overwhelm the benefits. The realistic picture is not human work disappearing but relocating: people set goals, design tools and guardrails, review consequential actions, and handle exceptions, while agents do the legwork.
+
+## Frequently asked questions
+
+### What is the difference between an AI agent and a workflow?
+
+In a workflow, engineers define the steps in code and the model performs bounded tasks within it. In an agent, the model decides the sequence, choosing tools and adapting from observations. Workflows are predictable, agents flexible; most production systems blend both.
+
+### Do agents learn and improve on their own?
+
+Not by retraining during a run. They improve through memory: stored lessons, better retrieval, and refined instructions. The model itself changes only when its provider retrains it, or developers update prompts and tools after observing failures.
+
+### Why do agents sometimes loop or get stuck?
+
+The model chooses each step, so it can repeat a failing action, oscillate between tools, or chase a subgoal that never completes. Step limits, budgets, progress checks, stopping conditions, and human escalation are standard protections.
+
+### Are multi-agent systems better than a single agent?
+
+Sometimes, when subtasks are independent and parallelizable, or an independent reviewer adds real verification. On tightly coupled tasks, coordination overhead often makes them slower, costlier, and less reliable than one well-designed agent.
+
+### How do you make an agent safe enough for real use?
+
+Scope tools and permissions narrowly, sandbox code execution, validate tool calls in code, require approval for irreversible actions, treat tool output as untrusted, log activity, and evaluate on realistic tasks. Safety comes from the surrounding system, not trusting the model.
+
+## Conclusion
+
+Agents wrap a language model in a loop with tools, memory, and controls, pursuing a goal step by step: perceive, plan, act, observe, repeat. ReAct, plan-and-execute, and reflection shape its decisions; memory determines what it retains; guardrails, oversight, and evaluation determine whether it can be trusted.
+
+The technology is powerful and fragile for the same reason: autonomy multiplies capability and error alike. Successful teams grant not maximum freedom, but freedom chosen carefully, deciding where the model decides, where code constrains, and where a human approves. Get that balance right, and an agent becomes dependable software, not a demo.
+
+## Continue reading
+
+Explore related guides: [How Large Language Models Work: Tokens, Transformers and Training Explained](/MachineAcademy/posts/how-large-language-models-work/), [How APIs Work: REST, GraphQL and WebSockets Explained](/MachineAcademy/posts/how-apis-work-rest-graphql-websockets/), [Neural Networks Explained From Scratch: Neurons, Weights and Learning](/MachineAcademy/posts/neural-networks-explained-from-scratch/).
+
+<ToolBox tools={['json-formatter', 'regex-tester', 'url-encoder', 'text-diff', 'meta-tag-generator']} />

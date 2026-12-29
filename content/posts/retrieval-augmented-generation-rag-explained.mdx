@@ -1,0 +1,111 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# Retrieval-Augmented Generation (RAG) Explained: Giving LLMs a Memory
+
+A large language model is a remarkable reasoner and writer, but its knowledge is frozen into its weights at training time, blurred by compression, and impossible to audit. Ask it about your company's internal policies, last week's product release, or the exact wording of a contract, and it will either admit ignorance or, worse, produce a fluent guess. Retrieval-augmented generation, universally shortened to RAG, solves this by giving the model an external memory it can consult at question time. Before answering, the system searches a trusted collection of documents, retrieves the most relevant passages, and places them in the prompt, instructing the model to answer from that evidence. The result is a system that can cite its sources, stay current without retraining, and work over private data that was never in any training set.
+
+This guide explains RAG end to end: why language models need retrieval, how documents are indexed, how retrieval and reranking work, how answers are grounded and cited, how to evaluate the system honestly, where it fails, and how it compares with fine-tuning and long-context prompting.
+
+## Why LLMs need retrieval
+
+Three structural weaknesses of a bare language model motivate RAG. The first is the knowledge cutoff. A model's training data ends at a fixed date, so it cannot know about events, releases, prices, or policies that changed afterward. Retraining or fine-tuning to add fresh facts is slow and expensive, and the knowledge is stale again immediately. The second weakness is hallucination. Because the model is trained to produce plausible text rather than verified statements, it may invent citations, statistics, product features, or legal clauses with complete confidence, especially on obscure or precise questions. The third weakness is privacy and specificity. The most valuable knowledge in most organizations, internal documentation, support tickets, codebases, customer records, research notes, was never public and cannot be baked into a shared model.
+
+RAG addresses all three by separating knowledge from reasoning. The language model supplies language understanding, synthesis, and generation. The document collection supplies facts. Updating knowledge becomes a matter of updating an index, which can happen in minutes. Access control can be enforced at retrieval time, so users only receive answers drawn from documents they are permitted to see. And because the evidence is explicit text in the prompt, the system can show its work with citations, which transforms trust from a matter of faith into something a reader can check.
+
+<Callout title="The core idea">
+  RAG does not make the model smarter; it makes the model informed. Retrieval supplies current, private, verifiable evidence at question time, and the model reasons over that evidence instead of relying solely on what it memorized during training.
+</Callout>
+
+## The indexing pipeline: from documents to searchable chunks
+
+RAG begins offline, with indexing. Documents are loaded from their sources, cleaned, and split into chunks, because retrieval works on passages rather than whole files. A fifty-page manual cannot be placed in the prompt for every question, and even if it could, the relevant paragraph would be buried. Chunking strategy is one of the highest-leverage decisions in the whole system. Fixed-size chunks of a few hundred tokens with some overlap are simple and robust. Structure-aware chunking respects headings, paragraphs, tables, and code blocks, keeping semantically complete units together. Semantic chunking splits where the topic shifts, detected by embedding similarity between consecutive sentences. Chunks that are too small lose context and produce fragments that cannot answer a question alone; chunks that are too large dilute relevance, waste prompt space, and drag in distracting material. Many production systems store small chunks for precise retrieval but return a larger surrounding window to the model, a pattern sometimes called parent-document retrieval.
+
+Each chunk is then converted into an embedding, a vector of numbers produced by an embedding model trained so that texts with similar meaning lie close together in vector space. The chunk text, its embedding, and metadata such as source, title, date, author, permissions, and section path are stored in a vector database or search index. Metadata matters more than beginners expect: it enables filtering by date, department, language, or document type before or during search, and it provides the information needed for citations. The index must be maintained as documents change, with new versions replacing old chunks and deleted documents removed, or the system will confidently answer from obsolete material.
+
+## Retrieval: dense, sparse, and hybrid search
+
+At question time, the user's query is embedded with the same model used for indexing, and the system finds the chunks whose vectors are nearest to the query vector. This dense retrieval captures semantic similarity: a question about "resetting a forgotten password" can match a passage titled "credential recovery" even with no shared keywords. Approximate nearest-neighbor algorithms make this search fast over millions of vectors. Dense retrieval is powerful but has blind spots. It can struggle with exact identifiers, product codes, rare names, and numbers, where the precise string matters more than the general meaning.
+
+Sparse retrieval, classically BM25, fills that gap. BM25 is a keyword ranking function from information retrieval that scores documents by term frequency, term rarity across the corpus, and document length. It is exact, interpretable, and excellent for names, codes, and quoted phrases. Modern RAG systems therefore usually combine both approaches in hybrid search, running dense and sparse retrieval in parallel and merging the ranked lists, often with reciprocal rank fusion, which rewards documents that rank highly in either list without needing the scores to be comparable. Hybrid search consistently beats either method alone on real-world corpora, because user questions mix natural language with exact terminology.
+
+Retrieval typically fetches more candidates than will finally be used, perhaps twenty to one hundred chunks, and a reranking step then reorders them with a more expensive, more accurate model. A cross-encoder reranker reads the query and each candidate passage together and scores their true relevance, something embedding similarity approximates only crudely. Reranking the top candidates and keeping the best five to ten passages usually improves answer quality noticeably for a modest latency cost. Metadata filters, deduplication of near-identical chunks, and diversity controls that prevent five copies of the same paragraph from filling the context round out a solid retrieval stage.
+
+| Stage | What happens | Common choices |
+| --- | --- | --- |
+| Chunking | Documents split into passages | Fixed size with overlap, structure-aware, semantic |
+| Embedding | Chunks converted to vectors | General or domain-tuned embedding models |
+| Indexing | Vectors and metadata stored | Vector database or hybrid search engine |
+| Retrieval | Candidates fetched for a query | Dense, BM25 sparse, or hybrid with rank fusion |
+| Reranking | Candidates rescored precisely | Cross-encoder reranker |
+| Generation | Answer produced from evidence | LLM with citation instructions |
+
+## Prompt assembly, grounding, and citations
+
+Once the best passages are selected, they are assembled into a prompt with a clear structure: instructions defining the assistant's role, the retrieved evidence labeled with source identifiers, the user's question, and explicit rules. The most important rule is grounding: answer only from the provided evidence, say when the evidence does not contain the answer, and do not import outside facts. This instruction, repeated and enforced, is what converts a general chatbot into a document-grounded assistant. Ordering matters too. Placing the most relevant passages near the beginning and end of the evidence block helps, because models use the middle of long contexts less reliably.
+
+Citations close the loop. The model is asked to attach source markers to its claims, and the application renders those markers as links to the original documents or highlighted passages. Good citation practice requires more than decoration: the cited passage must actually support the sentence it is attached to. Systems can verify this after generation by checking that each claim is entailed by its cited text, using a smaller model or an entailment classifier, and flagging or regenerating unsupported claims. Refusal behavior deserves equal care. A RAG system that says "the documents do not cover this" when retrieval fails is far more trustworthy than one that improvises, and users quickly learn whether the system can be relied on.
+
+<Callout title="Grounding is a system property">
+  No single prompt guarantees grounded answers. Grounding comes from the combination of good retrieval, explicit instructions, citations that are checked, and a willingness to refuse when evidence is missing. Remove any one of these and hallucination creeps back in.
+</Callout>
+
+## Evaluating a RAG system
+
+RAG has two halves, and they must be evaluated separately as well as together, because a perfect generator cannot rescue bad retrieval and perfect retrieval can still be wasted by a careless generator. Retrieval evaluation uses a test set of questions with known relevant passages. Recall at k measures whether the needed passage appears among the top k results; if recall is low, the answer was impossible from the start. Precision-oriented measures check how much of what was retrieved was actually useful, since irrelevant passages distract the model and consume context.
+
+Generation evaluation asks whether the answer is faithful to the evidence, meaning every claim is supported by the retrieved text, whether it is relevant to the question, and whether it is complete. Frameworks in the style of RAGAS automate much of this by using a language model as a judge, scoring faithfulness, answer relevance, and context precision and recall against reference answers. Automated judges are imperfect and should be calibrated against human ratings on a sample, but they make regression testing practical: every change to chunking, embeddings, prompts, or models can be measured against a fixed golden set before deployment. Production monitoring completes the picture, tracking refusal rates, citation coverage, user feedback, latency, and the questions for which retrieval returned weak matches, which often reveal gaps in the document collection itself.
+
+## Failure modes worth knowing
+
+RAG failures are usually mundane rather than mysterious. Chunk boundaries can split a definition from its explanation, or a table from its caption, leaving each fragment useless. A stale index answers from last year's policy because document updates were never re-indexed. Embeddings trained on general web text may mishandle specialized jargon, abbreviations, or a language mix in the corpus. The lost-in-the-middle effect means the right passage was retrieved but ignored because it sat between distractors. Queries can be ambiguous, underspecified, or dependent on conversation history, so the raw question makes a poor search query. Permissions are a safety-critical failure mode: if access control is applied after generation instead of during retrieval, private content can leak into answers and citations. Finally, the corpus itself may simply not contain the answer, and the system must recognize that case rather than forcing a response.
+
+Each failure has a corresponding remedy, which is why debugging RAG means inspecting the retrieved passages for a failing question before touching the prompt. In most teams' experience, the majority of quality problems are retrieval and data problems wearing a generation costume.
+
+## Advanced variants: rewriting, HyDE, agentic RAG, and GraphRAG
+
+Several techniques extend basic RAG. Query rewriting uses a language model to transform the user's question into better search queries: expanding abbreviations, resolving pronouns from conversation history, generating several paraphrases, or decomposing a complex question into sub-questions that are retrieved separately. HyDE, hypothetical document embeddings, takes a different route: the model first writes a hypothetical answer passage, and that passage, rather than the short question, is embedded for search, because an answer-shaped text often matches real answer passages better than an interrogative does.
+
+Agentic RAG gives the model control of the retrieval loop. Instead of one fixed search, the model decides when to search, what to search for, whether the results suffice, and whether to search again with a refined query or a different tool, such as a database or calculator. This handles multi-hop questions that require chaining facts from several documents. GraphRAG builds a knowledge graph of entities and relationships from the corpus, with community summaries at multiple levels, enabling questions about global themes across a whole collection that passage retrieval alone answers poorly. These variants add cost and complexity, and they earn their place only when evaluation shows the simpler pipeline failing on the questions users actually ask.
+
+## RAG versus fine-tuning versus long context
+
+RAG is often compared with two alternatives. Fine-tuning adjusts model weights on examples, which is excellent for teaching style, format, tone, and consistent task behavior, but poor for injecting volatile facts: knowledge becomes opaque, hard to update, hard to delete, and prone to distortion. Long-context prompting places entire documents in the prompt, which is simple and effective for a handful of files, but scales badly in cost and latency, still suffers from lost-in-the-middle effects, and cannot cover a corpus of millions of documents or enforce per-user permissions cleanly.
+
+The practical answer is usually a combination. Fine-tune, or carefully prompt, for behavior. Use long context for the specific documents in an active task. Use RAG for the large, changing, permissioned body of knowledge behind the product. Choosing based on how often the knowledge changes, how much of it there is, and whether answers must be auditable will lead most teams to the same conclusion: facts belong in an index, not in weights.
+
+## A production checklist
+
+A reliable RAG deployment pays attention to unglamorous details. Keep the index fresh with incremental updates and deletions. Enforce permissions during retrieval. Log queries, retrieved passages, and answers so failures can be reproduced. Maintain a golden evaluation set and gate changes on it. Cache embeddings and frequent answers where appropriate, and watch latency budgets, since reranking and multi-step retrieval add round trips. Design the refusal and clarification experience as carefully as the happy path. Version your prompts, chunking, and embedding model, because changing any of them changes system behavior. Above all, measure before optimizing: instrument recall, faithfulness, and user satisfaction, then improve the stage the data indicts.
+
+## Frequently asked questions
+
+### Does RAG eliminate hallucination?
+
+No, but it reduces it substantially and makes it detectable. The model can still misread evidence or blend passages incorrectly, which is why grounding instructions, citation checking, and faithfulness evaluation remain necessary.
+
+### How large should chunks be?
+
+It depends on the documents and questions. A few hundred tokens with overlap is a common starting point, but structure-aware chunking and parent-document retrieval often beat any single fixed size. Let evaluation on real questions decide.
+
+### What is the difference between dense and sparse retrieval?
+
+Dense retrieval matches meaning through embeddings and handles paraphrases well. Sparse retrieval such as BM25 matches exact terms and excels at names, codes, and rare words. Hybrid search combines both and is usually the best default.
+
+### When should I fine-tune instead of using RAG?
+
+Fine-tune to change behavior: style, format, and task consistency. Use RAG to supply knowledge that changes, is private, or must be cited. Many production systems do both, each for what it is good at.
+
+### Why does my RAG system retrieve the right passage but still answer wrongly?
+
+Common causes are distracting passages around the right one, the relevant text sitting in the middle of a long context, weak grounding instructions, or a question that needs synthesis across passages. Inspect the exact prompt the model saw before changing anything.
+
+## Conclusion
+
+Retrieval-augmented generation gives language models what training alone cannot: current facts, private knowledge, and evidence a reader can verify. Its architecture is a pipeline, and its quality is set by the weakest stage, from chunking and embedding through hybrid retrieval, reranking, grounded generation, and honest evaluation. The advanced variants, query rewriting, HyDE, agentic loops, and graph-based retrieval, are best understood as targeted fixes for measured weaknesses rather than upgrades to adopt on faith. Teams that treat RAG as an information-retrieval system with a language model attached, rather than a chatbot with a search box attached, consistently build the systems users trust. Give the model a memory, keep that memory fresh and permissioned, insist on citations, and measure faithfulness relentlessly: that is the recipe.
+
+## Continue reading
+
+Explore related guides: [How Large Language Models Work: Tokens, Transformers and Training Explained](/MachineAcademy/posts/how-large-language-models-work/), [Databases: SQL vs NoSQL, The Complete Guide](/MachineAcademy/posts/databases-sql-vs-nosql-complete-guide/), [How Search Engines Rank Pages](/MachineAcademy/posts/how-search-engines-rank-pages/).
+
+<ToolBox tools={['pdf-to-text', 'text-diff', 'json-formatter', 'find-and-replace', 'word-counter']} />

@@ -1,0 +1,127 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Transformers Work: Attention, Positional Encoding and Scaling
+
+The transformer is the architecture behind nearly every modern large language model, and it has quietly reshaped computer vision, speech recognition, protein folding, and recommendation systems as well. Introduced in the 2017 paper "Attention Is All You Need" by researchers at Google, it replaced the sequential processing that had dominated sequence modeling for decades with a mechanism called attention, which lets every element of a sequence look directly at every other element. That single design decision made models far easier to parallelize on modern hardware, far better at capturing long-range relationships, and far easier to scale. Understanding transformers means understanding why today's AI systems behave the way they do, why they cost what they cost, and where their limits come from.
+
+This guide explains the transformer from first principles: the problems it solved, the mathematics of self-attention in plain words, positional encoding, the main architectural variants, training, scaling laws, context-length costs, and the efficiency techniques that make very long contexts practical.
+
+## Before transformers: the limits of recurrent models
+
+Before 2017, sequence tasks such as machine translation were dominated by recurrent neural networks, or RNNs, and their improved relatives, long short-term memory networks (LSTMs) and gated recurrent units. A recurrent model reads a sequence one step at a time, maintaining a hidden state that summarizes everything seen so far. Each step depends on the previous one, which creates two serious problems.
+
+The first problem is speed. Because step fifty cannot be computed until step forty-nine finishes, training cannot be fully parallelized across the sequence. Graphics processors excel at doing many operations at once, but a recurrent model forces them to wait, one token at a time. The second problem is memory. Information from early in a long sequence must survive dozens or hundreds of transformations to influence later predictions, and in practice it fades. Gradients, the signals used for learning, either shrink toward zero or explode as they travel back through many steps. LSTMs mitigated this with gating mechanisms, but long-range dependencies, such as connecting a pronoun to a noun introduced three paragraphs earlier, remained hard.
+
+Early attention mechanisms were added on top of recurrent models to let a decoder look back at relevant encoder states, and they helped a great deal. The transformer took the logical next step: remove recurrence entirely and build the whole architecture out of attention plus simple feed-forward layers. Every position can then be processed in parallel during training, and the path between any two tokens is a single attention step, no matter how far apart they are.
+
+<Callout title="Why removing recurrence mattered">
+  Recurrence forced sequential computation and made distant relationships pass through many intermediate steps. Attention gives every token a direct connection to every other token and lets hardware process the whole sequence at once, which is why transformers scaled so much better.
+</Callout>
+
+## Self-attention: queries, keys, and values
+
+Self-attention is the heart of the transformer. Each token's representation is projected, through learned matrices, into three different vectors. The query represents what this token is looking for. The key represents what this token advertises to others, the label under which it can be found. The value represents the information this token will actually pass along if another token pays attention to it. Separating these three roles is important: what a token searches for, how it is found, and what it contributes are genuinely different things, and the model learns all three projections during training.
+
+To compute attention, each query is compared with every key using a dot product, which measures how well they align. A high dot product means the key matches what the query is seeking. These scores are divided by the square root of the key dimension, a scaling step that keeps the numbers in a stable range so that the next step behaves well. The scaled scores then pass through a softmax function, which converts them into positive weights that sum to one. Finally, the output for each token is a weighted average of all the value vectors, weighted by those attention weights. Tokens that match the query strongly contribute most of their value; irrelevant tokens contribute almost nothing.
+
+Consider the sentence "The animal did not cross the street because it was too tired." When the model processes the word "it," its query can match strongly against the key of "animal," so the representation of "it" absorbs information from "animal" and the model effectively resolves the reference. In code, a variable use can attend back to its declaration. In a research paper, a conclusion can attend to the evidence table many pages earlier. Attention is a soft, differentiable form of retrieval built directly into the network, and because it is differentiable, the model learns what to retrieve purely from the training objective.
+
+One crucial detail appears in language models: causal masking. When generating text left to right, a token must not be allowed to look at future tokens, because at prediction time those tokens do not exist yet. A mask sets the attention scores for future positions to negative infinity before the softmax, so their weights become zero. This lets the model train on every position of a document in parallel while still respecting the rule that each prediction uses only the past.
+
+## Multi-head attention
+
+A single attention operation can only form one weighted average, which limits the kinds of relationships it can capture at once. Multi-head attention runs several attention operations in parallel, each with its own learned query, key, and value projections, and concatenates their outputs. One head might track syntactic relationships, such as subject and verb. Another might track coreference, another positional proximity, another semantic similarity. Researchers who inspect trained models often find heads with recognizable specializations, including heads that simply attend to the previous token and heads that copy rare words from earlier in the context.
+
+Typical configurations use anywhere from 8 heads in small models to 64 or more in large ones, with each head working in a lower-dimensional subspace so that total computation stays manageable. Modern variants reduce the cost of storing keys and values during generation. Multi-query attention shares one set of keys and values across all query heads, and grouped-query attention, now common in open models, shares them across groups of heads. These compromises barely affect quality while substantially reducing memory bandwidth during inference, which is often the real bottleneck when generating text.
+
+## Positional encoding: teaching order to a set operation
+
+Attention by itself is order-blind. If you shuffled the tokens of a sentence, the attention computation would produce correspondingly shuffled outputs, because nothing in the dot products knows which token came first. Language, however, depends critically on order: "dog bites man" and "man bites dog" differ only in arrangement. Transformers therefore inject positional information, and several schemes have been used.
+
+The original transformer added sinusoidal positional encodings to the token embeddings: fixed sine and cosine waves of different frequencies for each position. Because the pattern is a smooth function of position, the model can in principle extrapolate to sequences longer than those seen in training, and relative offsets correspond to consistent transformations. Many early models instead used learned positional embeddings, a separate trainable vector for each position up to a maximum length. These work well within the trained length but cannot naturally extend beyond it.
+
+Most current language models use rotary position embeddings, known as RoPE. Instead of adding position to the token vector, RoPE rotates pairs of dimensions inside the query and key vectors by an angle proportional to the token's position. The dot product between a query and a key then depends on their relative distance, which is exactly what language usually cares about, and the scheme degrades gracefully when contexts grow longer than training lengths, especially when combined with frequency-scaling techniques. Another approach, ALiBi, adds a penalty to attention scores that grows with distance, biasing each head toward nearby tokens with a head-specific slope. It extrapolates to longer sequences surprisingly well without any positional parameters at all.
+
+| Positional scheme | How it works | Strengths | Weaknesses |
+| --- | --- | --- | --- |
+| Sinusoidal | Fixed sine and cosine waves added to embeddings | No parameters, smooth in position | Weaker relative-distance signal |
+| Learned embeddings | Trainable vector per position | Simple, effective within trained length | Hard limit at maximum length |
+| RoPE | Rotates query and key dimensions by position | Relative distance built in, extends well | Needs scaling tricks for very long contexts |
+| ALiBi | Distance-based penalty on attention scores | Excellent length extrapolation | Bias toward local context |
+
+## Encoder, decoder, and decoder-only variants
+
+Transformers come in three main configurations. Encoder-only models, such as BERT, read the whole input with bidirectional attention, where every token can see every other token. They excel at understanding tasks: classification, search ranking, named-entity recognition, and embedding generation. Decoder-only models, such as the GPT family and most current chat models, use causal masking and generate text one token at a time; they are trained to predict the next token and have proven remarkably general. Encoder-decoder models, such as the original translation transformer and T5, read the input with an encoder and generate output with a decoder that cross-attends to the encoder's representations, a natural fit for translation and summarization.
+
+The industry has largely converged on decoder-only architectures for general-purpose language models, because next-token prediction on vast corpora produces a single model that can be prompted for almost any task. Encoders remain valuable where a compact representation of a document is needed, notably in retrieval systems, and encoder-decoder models still appear in specialized translation and speech pipelines.
+
+## Inside a transformer block
+
+A transformer is a stack of identical blocks, from a dozen in small models to well over a hundred in frontier systems. Each block contains two sub-layers: multi-head attention, which mixes information across positions, and a feed-forward network, which processes each position independently. The feed-forward network typically expands the representation to about four times the model width, applies a nonlinearity such as GELU or SwiGLU, and projects it back down. It holds the majority of the model's parameters and is often described as where much of the model's stored knowledge lives, while attention handles routing and context.
+
+Two further ingredients make deep stacks trainable. Residual connections add each sub-layer's input directly to its output, creating a highway along which information and gradients can flow unchanged through many layers; each block only needs to learn a refinement rather than a complete transformation. Layer normalization rescales activations to stable statistics, preventing values from drifting to extremes as they pass through dozens of layers. Modern models usually place normalization before each sub-layer, the pre-norm arrangement, which trains more stably at depth, and many replace the original normalization with the simpler RMSNorm. At the very end, an output head projects the final representation onto the vocabulary, producing a probability for every possible next token.
+
+<Callout title="Attention routes, feed-forward layers store">
+  A useful mental model is that attention decides which information moves where, while the feed-forward layers transform and store knowledge. Residual connections and normalization are the plumbing that lets dozens of such blocks stack without training collapsing.
+</Callout>
+
+## Training objective and optimization
+
+Decoder-only transformers are trained with a deceptively simple objective: given all previous tokens, predict the next one, minimizing cross-entropy loss against the actual token in the training text. Every position in every document provides a training signal, and no human labels are needed, which is what makes training on trillions of tokens feasible. Optimization uses variants of the Adam optimizer with learning-rate warmup and decay, large batches distributed across thousands of accelerators, and mixed-precision arithmetic to use hardware efficiently.
+
+The simplicity of the objective hides the difficulty of the data problem. The quality, diversity, and cleanliness of the training corpus matter enormously; deduplication, filtering, and careful mixing of web text, books, code, and scientific material can matter as much as raw size. After pre-training, instruction tuning and preference optimization shape the base model into an assistant, but the transformer itself, and its next-token objective, remain the foundation.
+
+## Scaling laws: Kaplan, Chinchilla, and beyond
+
+One of the most consequential discoveries in modern AI is that transformer performance improves predictably with scale. In 2020, Kaplan and colleagues at OpenAI showed that test loss follows smooth power laws as model size, dataset size, and compute increase, over many orders of magnitude. This predictability turned model development into something closer to engineering: given a compute budget, researchers could forecast the loss of a much larger run before spending the money.
+
+The Chinchilla study from DeepMind in 2022 refined the recipe. Earlier models, it argued, were systematically undertrained: for a fixed compute budget, model size and training tokens should grow in roughly equal proportion, around twenty tokens per parameter as a rule of thumb. Chinchilla, a 70-billion-parameter model trained on far more data, outperformed the much larger Gopher. Since then, the field has often trained smaller models well beyond the compute-optimal point, because inference cost matters: a smaller model trained longer is cheaper to serve to millions of users, even if training itself was not perfectly efficient. Scaling laws also have limits. They describe average loss, not specific capabilities, and they say nothing about data quality, which becomes the binding constraint as high-quality text is exhausted and synthetic data enters the mix.
+
+## Context length and the cost of attention
+
+Attention has a quadratic cost in sequence length: doubling the context roughly quadruples the number of pairwise comparisons, because every token attends to every earlier token. This is why early transformers handled only a few hundred or thousand tokens, and why extending context windows to hundreds of thousands or millions of tokens required both algorithmic and hardware advances. During generation, a key-value cache stores the keys and values of all previous tokens so they are not recomputed for each new token, but that cache itself grows linearly with context and can dominate memory for long inputs and large batches.
+
+Long context is not free quality, either. Models tend to use information near the beginning and end of a long prompt more reliably than information buried in the middle, a phenomenon documented as "lost in the middle." Attention weights spread across more positions, irrelevant material competes for influence, and positional schemes strain beyond their trained range. Retrieval, summarization, and careful prompt structure therefore remain valuable even when everything technically fits in the window.
+
+## Efficiency variants: FlashAttention, sparsity, and sliding windows
+
+Several techniques attack attention's cost without changing what the model computes, or while changing it only slightly. FlashAttention is the most important exact method: it reorganizes the computation to respect the memory hierarchy of graphics processors, computing attention in tiles and avoiding ever materializing the full score matrix in slow memory. The result is mathematically identical attention that runs several times faster and uses far less memory, and it is now standard in training and inference stacks. Its successors extend the idea to newer hardware generations.
+
+Approximate methods change the pattern of attention itself. Sparse attention lets each token attend to a subset of positions, such as local neighbors plus a few global tokens. Sliding-window attention, used in models such as Mistral, restricts each layer to a fixed local window; because information propagates through stacked layers, the effective receptive field still grows with depth while cost stays linear in sequence length. Hybrid designs alternate local and global layers, and some recent architectures blend attention with state-space or linear-attention layers that process sequences in linear time with a fixed-size state. The direction of travel is clear: pure dense attention over unlimited context is too expensive, so production systems combine exact kernels, locality, caching, and retrieval to spend computation where it matters.
+
+## Applications beyond text
+
+Although transformers were designed for language, the architecture treats any sequence, or any set of elements, as fair game. Vision transformers split an image into patches and attend across them, matching or beating convolutional networks when trained on enough data, and they underpin modern image generation and multimodal models that read text and pictures together. Speech models apply transformers to audio frames for transcription and synthesis. In biology, protein language models learn from amino-acid sequences, and structure-prediction systems use attention-like mechanisms to reason about residue relationships. Time-series forecasting, recommendation, robotics, and code completion all use transformer variants, because the core operation, learning which elements of a set should influence which others, is extraordinarily general.
+
+## Frequently asked questions
+
+### Why is it called self-attention?
+
+Because the queries, keys, and values all come from the same sequence. Each token attends to other tokens in its own input, rather than to a separate source. Cross-attention, by contrast, takes queries from one sequence and keys and values from another, as in encoder-decoder translation.
+
+### What does the scaling by the square root of the dimension do?
+
+Dot products grow with dimension, and very large scores push the softmax into regions where gradients nearly vanish. Dividing by the square root of the key dimension keeps scores in a moderate range, which stabilizes training, especially early on.
+
+### Why do transformers need positional encoding at all?
+
+Attention alone treats the input as an unordered set, so without positional information the model cannot distinguish word order. Positional schemes such as RoPE and ALiBi supply order and relative-distance information that language depends on.
+
+### Is bigger always better for transformers?
+
+Loss improves predictably with scale when data and compute grow together, as the Kaplan and Chinchilla results showed. But data quality, training stability, inference cost, and diminishing returns mean that simply adding parameters, without matching data, is wasteful.
+
+### What limits context length in practice?
+
+The quadratic cost of attention, the memory consumed by the key-value cache, positional extrapolation beyond trained lengths, and the model's declining ability to use information buried in the middle of very long inputs.
+
+## Conclusion
+
+The transformer succeeded because attention solved the two problems that held back earlier sequence models: it parallelized training and gave every token a direct path to every other token. Queries, keys, and values turned retrieval into a learnable, differentiable operation. Positional encodings restored the order information attention lacks. Residual connections and normalization made deep stacks trainable, and scaling laws made growth predictable enough to justify enormous investment. The remaining challenges, quadratic attention cost, long-context reliability, and data limits, are exactly where current research concentrates, from FlashAttention to hybrid architectures. Whether the input is text, images, audio, or protein sequences, the same pattern recurs: represent elements as vectors, let them exchange information through attention, and scale. That simple recipe, executed well, is the engine of modern AI.
+
+## Continue reading
+
+Explore related guides: [How Large Language Models Work: Tokens, Transformers and Training Explained](/MachineAcademy/posts/how-large-language-models-work/), [Neural Networks Explained From Scratch: Neurons, Weights and Learning](/MachineAcademy/posts/neural-networks-explained-from-scratch/), [Machine Learning vs Deep Learning: What Is the Difference?](/MachineAcademy/posts/machine-learning-vs-deep-learning/).
+
+<ToolBox tools={['json-formatter', 'word-counter', 'text-summarizer', 'reading-time-calculator', 'slug-generator']} />

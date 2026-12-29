@@ -1,0 +1,120 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Speech Recognition Works: From Sound Waves to Text
+
+When you dictate a message, ask a phone assistant a question, or turn on captions during a video call, a remarkable chain of engineering runs in a fraction of a second. A pressure wave in the air becomes a stream of numbers, those numbers become patterns a neural network can interpret, and those patterns become words on a screen. Modern automatic speech recognition, usually shortened to ASR, feels effortless because decades of signal processing, linguistics, statistics, and deep learning have been compressed into systems that now work on ordinary devices in noisy rooms, across accents, and in dozens of languages.
+
+This guide explains how speech recognition actually works, from the physics of sound and the mathematics of sampling to spectrograms, phonemes, the classic hidden Markov model era, connectionist temporal classification, attention-based encoder-decoder models, and Whisper-style transformer systems.
+
+## Sound is a wave, and speech is a shaped wave
+
+Speech begins as vibration. Air from the lungs passes through the vocal folds, which open and close rapidly to produce a buzzing source sound for voiced sounds such as vowels. The throat, mouth, tongue, teeth, and lips then act as a changing filter, emphasizing some frequencies and suppressing others. For unvoiced sounds such as "s" and "f," turbulent airflow creates noise-like energy instead. The result is a pressure wave traveling through air, carrying information in how its amplitude and frequency content change over time.
+
+A microphone converts that pressure wave into an electrical signal, and an analog-to-digital converter turns the signal into numbers. This step is called sampling. The system measures the amplitude of the wave many thousands of times per second. Common speech systems sample at 16,000 samples per second, known as 16 kilohertz, which is enough to capture the frequency range most important for intelligibility. Music and high-quality recording often use 44,100 or 48,000 samples per second, but speech recognition usually does not need the highest frequencies, and lower rates reduce computation.
+
+<Callout title="The one-sentence summary">
+  Speech recognition converts a sampled sound wave into time-frequency features, uses a trained model to map those features to likely sequences of sounds or text pieces, and resolves ambiguity with context from language itself.
+</Callout>
+
+## From waveform to features: frames, spectrograms, and mel scales
+
+A raw waveform is a difficult input for learning because tiny shifts in timing or phase can change the numbers dramatically while the perceived sound stays the same. Speech systems therefore divide audio into short overlapping frames, often around 25 milliseconds long, advanced every 10 milliseconds. Within such a short window, the vocal tract is approximately stationary, so the sound can be summarized by its frequency content. Each frame becomes one step in a sequence, giving roughly 100 feature vectors per second of speech.
+
+For each frame, engineers compute a spectrum showing how much energy is present at different frequencies. Stacking those spectra over time produces a spectrogram, an image-like representation with time on one axis, frequency on the other, and energy shown by intensity. Vowels appear as bands of strong energy at formant frequencies. Fricatives such as "sh" show broad high-frequency noise. Plosives such as "p" and "t" show brief silence followed by a burst. A trained eye can read a surprising amount from a spectrogram, and a neural network learns a far richer version of the same skill. Because human hearing is more sensitive at low frequencies, systems usually summarize spectra on the perceptual mel scale; log-mel spectrogram features are the standard input for many modern models, while older systems used mel-frequency cepstral coefficients, or MFCCs.
+
+## Phonemes: the sound units behind spelling
+
+Spoken language is built from phonemes, the smallest sound units that can change meaning. In English, "pat" and "bat" differ in their first phoneme. English has roughly 40 to 44 phonemes depending on dialect and analysis, far fewer than its spelling patterns might suggest. The same phoneme can be spelled many ways, and the same letters can represent different phonemes, which is why speech recognition cannot simply guess letters from sound without understanding pronunciation.
+
+## The classic era: HMMs, GMMs, and language models
+
+From the 1970s through the early 2010s, the dominant architecture combined three parts. An acoustic model estimated how likely each frame of audio was under each speech sound. A pronunciation dictionary connected words to phoneme sequences. A language model estimated how likely word sequences were, so that "recognize speech" would be preferred over the acoustically similar "wreck a nice beach."
+
+The acoustic model was usually a hidden Markov model, or HMM, paired with Gaussian mixture models, or GMMs. The HMM captured time structure: speech moves through states, each state emits acoustic features, and transitions allow sounds to stretch or compress in duration. The GMM described the distribution of feature vectors for each state as a mixture of bell-shaped curves. Training adjusted these distributions on transcribed speech so that real utterances became more probable than alternatives.
+
+| Era | Acoustic model | Output units | Language context | Typical weakness |
+| --- | --- | --- | --- | --- |
+| Classic HMM era | HMM with Gaussian mixtures | Phonemes via dictionary | N-gram language model | Hand-designed features, brittle in noise |
+| Hybrid deep learning | Neural network with HMM | Phoneme states | N-gram or neural language model | Complex multi-stage pipeline |
+| CTC models | Recurrent or convolutional network | Characters or subwords | Optional external language model | Weak built-in language modeling |
+| Attention encoder-decoder | Transformer or recurrent attention | Subwords or characters | Learned inside the decoder | Harder to stream, can hallucinate |
+| Whisper-style transformers | Large transformer encoder-decoder | Multilingual text tokens | Learned from vast weakly labeled data | Compute cost, occasional repetition |
+
+## CTC: learning alignment without frame labels
+
+Connectionist temporal classification, or CTC, solves a practical problem. Training data provides audio and its transcript, but nobody labels exactly which frames correspond to which character. CTC lets the network output a probability distribution over characters, plus a special blank symbol, at every time step. It then defines the probability of a transcript as the sum over all alignments that collapse to that transcript after removing blanks and repeated symbols. Training maximizes that total probability, so the network discovers its own alignment.
+
+CTC models are naturally suited to streaming because they emit predictions frame by frame and do not need to wait for the whole utterance. They are also fast and relatively simple. Their limitation is that the standard CTC objective treats each time step as conditionally independent given the audio, so the model has limited ability to use linguistic context. In practice, CTC systems are often combined with an external language model during decoding, or with a rescoring pass, to prefer word sequences that make sense. Variants and related objectives, such as recurrent neural network transducers, add prediction networks that restore some language modeling while keeping streaming behavior. Transducer models power many on-device assistants today.
+
+## Attention encoder-decoder models
+
+Attention-based encoder-decoder models take a different approach. An encoder converts the audio features into a sequence of rich representations. A decoder then generates text one token at a time, using attention to focus on the relevant parts of the encoded audio for each output token, much as a human might listen back to a segment while writing it down. Because the decoder also conditions on previously generated text, it learns language modeling internally. It can use context to resolve homophones, insert punctuation, and format numbers.
+
+The transformer architecture made this approach powerful at scale. Self-attention in the encoder lets every audio frame draw on surrounding context, which helps with coarticulation, noise, and long-range cues. Cross-attention in the decoder aligns text tokens to audio segments. The cost is that a pure attention decoder usually wants the full utterance before generating, making low-latency streaming harder, and because it is a strong language model it can sometimes generate fluent text that was not actually spoken, especially in silence or noise. Engineering around those weaknesses, with chunked encoders, endpoint detection, and confidence checks, is a large part of production ASR.
+
+<Callout title="Why context matters so much">
+  Many sounds are ambiguous in isolation. The difference between "their," "there," and "they're" is not in the audio at all. A good recognizer is therefore partly an acoustic model and partly a language model, and errors often reveal which part failed.
+</Callout>
+
+## Whisper-style models and weakly supervised scale
+
+OpenAI's Whisper, released in 2022, showed what happens when the encoder-decoder recipe is trained on a very large, diverse collection of audio paired with transcripts gathered from the web, a strategy called weak supervision. The model was trained not only to transcribe but also to detect language, translate speech into English, and predict timestamps, using special tokens to specify the task. Because the training data covered many accents, recording conditions, topics, and languages, the resulting system was unusually robust out of the box, without fine-tuning for a specific domain.
+
+Whisper-style models take log-mel spectrogram features as input, encode them with a transformer, and decode text tokens autoregressively. Their strengths are accuracy on varied real-world audio, multilingual coverage, and punctuation and formatting that look natural. Their weaknesses follow from the design. They process audio in fixed-length windows, they are not inherently streaming, and on silence or music they may hallucinate phrases seen in training data. Larger variants need substantial compute, although distilled and quantized versions now run on laptops and phones. The broader lesson extends beyond one model: diverse data at scale can matter as much as architecture, and robustness is largely a data problem.
+
+## Streaming versus offline recognition
+
+Streaming recognition produces partial transcripts while the user is still speaking. It is essential for live captions, voice assistants, and interactive dictation, where waiting for the end of a sentence feels broken. Streaming systems must decide how much future audio they may look at before committing to words. More lookahead improves accuracy, especially at word boundaries, but adds latency. Chunked attention, transducer models, and CTC are common streaming designs, and products often show provisional text that revises itself as more audio arrives.
+
+## Speaker diarization: who spoke when
+
+Transcription answers what was said. Diarization answers who said it and when. A diarization system segments audio into speaker turns and clusters segments by voice characteristics, producing labels such as Speaker 1 and Speaker 2 with timestamps. Modern approaches extract speaker embeddings, vectors that capture voice identity, and cluster them, or train end-to-end models that predict speaker activity directly.
+
+## Accents, noise, and robustness
+
+Real speech varies enormously. Accents shift vowel qualities and rhythm. Children, older speakers, and people with speech impairments produce patterns underrepresented in training data. Background noise, reverberation, cheap microphones, and compressed phone audio all distort the signal. A recognizer trained only on clean studio speech from one region will fail many real users, and those failures are not evenly distributed across populations.
+
+## Word error rate and how accuracy is measured
+
+The standard metric is word error rate, or WER. It compares the recognized transcript with a reference transcript and counts substitutions, deletions, and insertions, divided by the number of words in the reference. A WER of 5 percent means roughly one error per twenty words. Character error rate is used for languages without clear word boundaries, and diarization error rate measures speaker labeling mistakes over time.
+
+## On-device versus cloud, and the privacy question
+
+Cloud recognition can run the largest models on powerful servers and update them continuously. On-device recognition keeps audio on the phone or computer, works offline, responds with lower and more predictable latency, and avoids sending sensitive conversations to a server. Modern neural accelerators and model compression techniques such as quantization and distillation have made capable on-device ASR practical, and many products offer a hybrid: a local model for everyday requests and cloud processing, with consent, for harder audio or languages. Privacy matters because voice is identifying and can reveal bystanders who never consented, so good products indicate recording clearly, minimize retention, encrypt audio, and detect wake words with a tiny on-device model so audio leaves the device only after intentional invocation.
+
+## Speech recognition is not text-to-speech
+
+Text-to-speech, or TTS, runs in the opposite direction: text in, audio out, synthesized by a vocoder or diffusion-style model. The technologies share ingredients such as transformers and mel spectrograms, but ASR must cope with messy, ambiguous input while TTS must produce natural prosody from clean text. Voice cloning sits on the TTS side and raises consent concerns of its own.
+
+## Frequently asked questions
+
+### How accurate is modern speech recognition?
+
+On clean, well-recorded English speech, leading systems reach word error rates in the low single digits, approaching human performance on some benchmarks. Accuracy drops with noise, overlapping speakers, strong accents underrepresented in training, specialized vocabulary, and poor microphones. Always judge a system on audio that resembles your real use case rather than on a headline number.
+
+### Why does the transcript change while I am speaking?
+
+Streaming systems emit provisional hypotheses using only the audio heard so far. As more context arrives, earlier words may be revised. This is expected behavior, and interfaces usually distinguish partial results from finalized segments so applications do not act on text that may still change.
+
+### What is the difference between CTC and attention models?
+
+CTC predicts characters or subwords frame by frame and learns alignment automatically, which suits streaming but provides weak built-in language modeling. Attention encoder-decoder models generate text token by token while attending to the audio, learning stronger language context at the cost of harder streaming and occasional fluent hallucinations.
+
+### Can speech recognition work without the internet?
+
+Yes. On-device models now handle dictation, captions, and assistant commands offline on many phones and computers. They may be somewhat less accurate than the largest cloud models and cover fewer languages, but they offer privacy, reliability, and low latency.
+
+### Why are names and technical terms so often wrong?
+
+Rare words appear infrequently in training data and may sound like common words, so the language model prefers the familiar option. Custom vocabulary, contact-aware personalization, and domain fine-tuning help, as does spelling out critical names in high-stakes settings.
+
+## Conclusion
+
+Speech recognition turns a pressure wave into sampled numbers, numbers into mel features, features into learned representations, and representations into text, guided at every step by context from language. The classic HMM and GMM pipeline made the problem tractable. Deep learning replaced hand-designed components, CTC and transducers enabled streaming, attention encoder-decoder models brought strong internal language modeling, and Whisper-style training showed how far diverse data at scale can push robustness across accents, noise, and languages.
+
+## Continue reading
+
+Explore related guides: [Neural Networks Explained From Scratch: Neurons, Weights and Learning](/MachineAcademy/posts/neural-networks-explained-from-scratch/), [How Large Language Models Work: Tokens, Transformers and Training Explained](/MachineAcademy/posts/how-large-language-models-work/), [Machine Learning vs Deep Learning: What Is the Difference?](/MachineAcademy/posts/machine-learning-vs-deep-learning/).
+
+<ToolBox tools={['audio-converter', 'audio-trimmer', 'word-counter', 'text-diff', 'reading-time-calculator']} />

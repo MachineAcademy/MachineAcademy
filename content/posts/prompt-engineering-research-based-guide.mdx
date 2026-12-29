@@ -1,0 +1,136 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# Prompt Engineering, Properly: A Research-Based Guide That Actually Works
+
+Prompt engineering has an image problem. Magic-word merchants sell secret phrases that supposedly unlock hidden powers, while skeptics insist prompting is just typing and will be automated away. Research supports neither view. The same model on the same task can swing from useless to excellent depending on how the request is structured, what examples and evidence are supplied, and how output is constrained and checked. Those effects follow understandable principles, not incantations.
+
+This guide covers why prompts work, the anatomy of a well-built prompt, evidence on examples and chain-of-thought, decomposition and self-consistency, reliable structured output, retrieval grounding, iteration with test sets, failure modes, proven patterns, security, and what changes with reasoning models.
+
+## Why prompts work: conditioning a prediction machine
+
+A large language model predicts the next token given everything before it. A prompt is therefore not an instruction in the human sense; it is conditioning context that shifts the probability distribution over what comes next. Wording, format, examples, and even punctuation nudge the model toward some continuations and away from others. Writing "You are an expert editor" adds no knowledge; it selects a region of the training distribution where expert-editor-like text lives.
+
+A good prompt makes the desired output the most probable continuation: the task is clear, the evidence relevant, and the format so concrete that anything else would be surprising. A bad prompt leaves the distribution wide open, so the model fills gaps with whatever is statistically typical — a generic essay, a list instead of prose, or a confident fabrication. Prompt engineering is narrowing that distribution through clarity, not tricks.
+
+It also explains brittleness across models. Different training data and fine-tuning mean the same text lands differently, and a prompt tuned on one model may underperform on its successor. Treat prompts as code: version them, test them, and revise them when the model changes.
+
+<Callout title="The core principle">
+  A prompt does not command a model; it conditions a probability distribution. The best prompts make the correct, well-formatted answer the most natural continuation of the text you provide.
+</Callout>
+
+## The anatomy of a good prompt
+
+Research and practice converge on a few components. Not every prompt needs all of them, but a missing one is usually why a prompt underperforms: role or perspective, which sets vocabulary, depth, and assumptions; the task, stated as a precise verb such as summarize, extract, classify, or compare; context, including background, audience, purpose, and source material; constraints on length, tone, inclusions, exclusions, and missing information; output format, such as headings, a table, or JSON with named fields; and examples, when format or judgment is hard to describe.
+
+A reliable layout puts instructions first, then the material to work on, clearly delimited, then a reminder of the output format. Delimiters — headings, quotation blocks, labeled sections — help the model distinguish instructions from data, which matters for quality and security. Label the document you want summarized, or the model may summarize your instructions instead.
+
+Two habits matter most. First, specify what to do when information is missing: an explicit instruction to say "not stated in the source" sharply reduces invention. Second, show rather than tell. "Write in a friendly tone" is abstract; one example paragraph in that tone is concrete evidence the model can imitate.
+
+## Zero-shot and few-shot prompting
+
+Zero-shot prompting asks for a task with no examples, relying on instruction alone. Modern instruction-tuned models handle this well, and for summarizing, translating, or answering questions a clear zero-shot prompt is often enough. Few-shot prompting adds worked input-output examples before the real input; the model infers the pattern, including format, style, and judgment calls.
+
+Examples help most with custom formats, house style, subtle classification boundaries, or labels the model cannot guess. Three to five diverse, correct examples usually capture most of the benefit; beyond that returns diminish and cost grows. Quality beats quantity: near-identical examples teach a narrow pattern, and errors teach errors. Cover the edge cases you care about, including declining, marking unknown, or returning an empty result where those occur. For reasoning tasks, examples can also show brief rationales, not just answers.
+
+## Chain-of-thought: when it helps and when it hurts
+
+Chain-of-thought asks the model to reason step by step before answering. Research showed large gains on arithmetic, commonsense, and symbolic reasoning, and the mechanism is intuitive: each reasoning token becomes context for the next, giving the model a scratchpad and more computation per problem. Tasks requiring intermediate results, multi-step logic, planning, or debugging usually benefit.
+
+It is not a universal upgrade. For simple retrieval or classification, forced reasoning adds cost and latency with no gain, and can let the model talk itself out of a correct first instinct. Traces can also be unfaithful — the stated steps may not reflect the real computation, so a plausible trace proves nothing. Where knowledge is missing, longer reasoning mainly produces longer rationalizations.
+
+Match effort to difficulty: brief reasoning for moderately hard problems, structured analysis for genuinely multi-step ones, direct answers for extraction and formatting. When accuracy matters, verify with a check the model cannot fake: run the code, recompute the arithmetic, or compare against the source.
+
+## Decomposition and self-consistency
+
+Decomposition breaks a complex request into smaller subtasks, solved in sequence or parallel, each result feeding the next. Instead of demanding a full market analysis at once, extract the key figures, then compare them, then draft conclusions. Each step is simpler, easier to verify, and easier to fix. It is also the bridge to agent design: a decomposed chain is a workflow, and adding tool calls makes it an agent.
+
+Self-consistency attacks randomness: sample several independent answers to the same reasoning problem and take the majority. Correct paths tend to converge while errors scatter, so accuracy improves substantially on reasoning benchmarks. The cost is several times the tokens and latency, so reserve it for high-value questions, and prefer it to raising temperature on a single attempt, which adds variety without selection.
+
+A cousin is self-critique: generate a draft, then review it against explicit criteria and revise. It works best with a concrete rubric and worst as an open-ended "make it better," which produces churn.
+
+## Structured output: making results machine-readable
+
+Once output feeds software, free-form prose is a liability. Structured output asks for JSON, a table, or another strict schema with field names, types, and allowed values specified. Where the API offers a native structured-output or JSON mode constraining generation to valid syntax, use it; it eliminates a whole class of parsing failures.
+
+Syntax alone is not enough. Specify every field, its meaning, and what to put when information is absent, such as null or an empty list. Keep schemas as flat as the task allows, since deep nesting multiplies errors. Then validate in code — types, ranges, required fields — and retry or repair on failure. Treat model output like input from an untrusted API, because that is what it is. The table below summarizes the main patterns covered so far and when each earns its cost.
+
+| Pattern | Use it when | Main benefit | Watch out for |
+| --- | --- | --- | --- |
+| Zero-shot instruction | Common, well-defined tasks | Fast, cheap, simple | Ambiguity on custom formats |
+| Few-shot examples | Custom format, style, or labels | Teaches pattern by demonstration | Bad examples teach bad patterns |
+| Chain-of-thought | Multi-step reasoning, math, planning | Higher accuracy on hard problems | Cost, latency, unfaithful traces |
+| Decomposition | Complex multi-part tasks | Each step simpler and checkable | More calls to orchestrate |
+| Self-consistency | High-value reasoning questions | Majority vote beats single sample | Several times the cost |
+| Structured output | Output feeds software | Parseable, validatable results | Schema errors, missing-value handling |
+| Retrieval grounding | Facts must come from sources | Fewer hallucinations, citable answers | Retrieval quality limits everything |
+
+## Grounding: retrieval beats clever wording
+
+No prompt can make a model know facts it does not have. For specific documents, recent events, or private data, use retrieval-augmented generation: search a trusted corpus, place relevant passages in the prompt, and instruct the model to answer from them, with citations, saying so when they lack the answer.
+
+Grounding shifts the prompt's job from eliciting knowledge to directing attention. Label sources, keep them as short as relevance allows, and put the question after the evidence or repeat it at the end. Citations tied to specific passages let a human or automated checker verify each claim. When answers go wrong, the fault is usually retrieval — the right passage was never supplied — not wording. Check what evidence the model saw before rewriting instructions.
+
+## Iteration and evaluation: test sets, not vibes
+
+Evaluation separates prompt engineering from prompt guessing. Build a test set of representative inputs with known-good outputs or clear scoring criteria — ideally twenty to one hundred cases, including edge cases. Run every revision against the whole set; a change that fixes your demo while breaking three others is a regression only a test set will reveal.
+
+Score what matters: exact-match accuracy for extraction, format validity for structured output, rubric judgments for writing, plus a few human-read samples for failures numbers hide. Keep the set fixed while iterating, version prompts alongside code, and re-run the suite when the model, temperature, or retrieval index changes. The discipline converts arguments about wording into measurements.
+
+Iteration follows a pattern: start clear and complete, read the failures, and classify each — missing context, ambiguous instruction, format drift, knowledge gap, reasoning slip. Fix the class, not the instance, with the matching tool: context, clarification, an example, retrieval, decomposition. Repeat until remaining failures are rare, low-stakes, or cheaper to catch downstream.
+
+<Callout title="The evaluation rule">
+  Never judge a prompt by a single output. A prompt is good when it scores well across a fixed, representative test set, including the awkward cases, and keeps scoring well when the model changes.
+</Callout>
+
+## Common failure modes
+
+Most failures fall into a few buckets. Underspecification omits audience, length, or format, so the model guesses. Overloading demands research, analysis, writing, and formatting at once; decompose instead. Contradictory instructions — "be brief but cover everything in depth" — force a compromise nobody likes. A missing escape hatch for unknown information invites invention. Buried instructions get diluted inside huge pasted text, so restate critical requirements near the end. Example poisoning occurs when few-shot examples subtly contradict the written instruction; the model usually follows the examples.
+
+The meta-failure is polishing a prompt for a task the model cannot do reliably, such as exact arithmetic over long lists, counting, or recalling obscure facts. The fix is architecture, not wording: a calculator tool, a database, or retrieved evidence.
+
+## Security: prompts are an attack surface
+
+Any system mixing instructions with untrusted content faces prompt injection: text in a document, web page, email, or user message that tries to override the original instructions, such as a summarizer told to reveal its system prompt. Delimiters and instructions to treat enclosed text as data help, but guarantee nothing, because the model sees one stream of text.
+
+Defense is therefore architectural. Keep secrets out of prompts you would not want repeated. Validate and constrain outputs, especially anything triggering actions. Grant minimum permissions and require human approval for consequential steps. Assume injection will occasionally succeed and design so success is harmless. Wording is the first layer of defense, never the only one.
+
+## What changes with reasoning models
+
+Reasoning models generate long internal chains of thought before answering, trained to plan, check, and backtrack. This shifts prompt engineering rather than ending it. "Think step by step" matters less, since the model already does, and few-shot examples can interfere if they demonstrate a shallower style than the model would use natively. What matters more is a precise problem statement, clear success criteria, relevant evidence, and explicit constraints on the final answer's format and scope.
+
+The durable skills transfer completely: define the task exactly, supply the right context and evidence, constrain the output, specify behavior for missing information, and evaluate on a test set.
+
+## Frequently asked questions
+
+### Does telling the model to act as an expert really help?
+
+Modestly, by selecting vocabulary, depth, and tone. It adds no knowledge. A precise task with good context and examples matters far more than an elaborate persona.
+
+### How many few-shot examples should I use?
+
+Three to five diverse, correct examples capture most of the benefit. Add more only for many distinct cases, and cover edge cases, including missing or unknown information.
+
+### Should I always ask the model to think step by step?
+
+No. Chain-of-thought helps multi-step reasoning, mathematics, and planning, but adds cost and can hurt simple extraction or classification. Match effort to difficulty and verify important answers externally.
+
+### Why does a prompt that worked yesterday fail today?
+
+Models are updated, sampling is random, and small context changes shift outputs. Version prompts and test them against a fixed set so regressions are caught by measurement.
+
+### What is the single highest-impact prompt improvement?
+
+Usually supplying the right evidence and specifying what to do when information is missing. Grounding in retrieved sources, with citations and an explicit unknown option, removes more errors than any wording trick.
+
+## Conclusion
+
+Prompt engineering done properly is neither magic nor mere typing. It is disciplined design of conditioning context: a clear task, the right role and constraints, examples when pattern matters, reasoning for genuinely multi-step problems, decomposition for complexity, structured output for software, and retrieved evidence for facts. Above all, it is evaluation — test sets instead of vibes, failure analysis instead of superstition, and versioned prompts treated as code.
+
+Models will keep improving and some techniques will fade as reasoning becomes built in, but the craft will not. Stating a task precisely, supplying the evidence that matters, constraining output, and proving with measurements that the system works will yield reliable results from whatever model comes next.
+
+## Continue reading
+
+Explore related guides: [How Large Language Models Work: Tokens, Transformers and Training Explained](/MachineAcademy/posts/how-large-language-models-work/), [Machine Learning vs Deep Learning: What Is the Difference?](/MachineAcademy/posts/machine-learning-vs-deep-learning/), [How Search Engines Rank Pages](/MachineAcademy/posts/how-search-engines-rank-pages/).
+
+<ToolBox tools={['word-counter', 'grammar-checker', 'text-summarizer', 'case-converter', 'plagiarism-checker']} />

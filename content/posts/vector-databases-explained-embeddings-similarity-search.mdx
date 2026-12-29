@@ -1,0 +1,116 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# Vector Databases Explained: Embeddings, Similarity Search and ANN
+
+Modern AI applications rarely search for exact matches. A support chatbot needs the passage that means the same thing as a user's question, even if the wording differs. A recommendation system needs products similar to ones a shopper liked. An image search tool needs pictures that look alike, not files with identical bytes. Vector databases exist to answer this kind of question: given a query represented as a list of numbers, find the stored items whose numbers are closest, among millions or billions of candidates, fast enough to feel instant.
+
+This guide explains what embeddings are, why exact similarity search breaks down at scale, how distance metrics differ, and how approximate nearest neighbor algorithms such as HNSW, IVF, product quantization, and LSH trade a little accuracy for enormous speed. It also covers metadata filtering, hybrid search, updates and deletes, and how to choose between a dedicated vector database, a database extension, and a plain library, along with the pitfalls that surprise teams in production.
+
+## What embeddings are
+
+An embedding is a vector, an ordered list of numbers, that represents the meaning or content of an item. Text embedding models convert sentences, paragraphs, or documents into vectors, often with hundreds or thousands of dimensions. Image models do the same for pictures, and multimodal models place text and images in a shared space so a text query can retrieve matching images. The training process arranges the space so that items with similar meaning land near each other and unrelated items land far apart.
+
+<Callout title="The one-sentence summary">
+  A vector database stores embeddings and uses approximate nearest neighbor indexes to find the closest vectors to a query in milliseconds, trading a small, controlled amount of recall for speed that exact search cannot achieve at scale.
+</Callout>
+
+## Why exact search fails at scale
+
+The obvious way to find nearest neighbors is to compare the query vector against every stored vector and keep the closest few. This brute-force approach, sometimes called flat or exact search, is simple and perfectly accurate. It is also linear in the size of the collection. With ten thousand vectors it is trivial. With ten million vectors of a thousand dimensions, each query requires ten billion multiply-add operations and reading tens of gigabytes from memory. Even with fast hardware and optimized libraries, that is far too slow for interactive applications handling many queries per second.
+
+## Distance metrics: cosine, dot product, and Euclidean
+
+Similarity must be defined before it can be searched, and three metrics dominate. Cosine similarity measures the angle between vectors, ignoring their length. It is the default for text embeddings, because direction carries meaning while magnitude often reflects unimportant factors such as text length. Dot product, or inner product, combines angle and magnitude; when vectors are normalized to unit length, dot product and cosine similarity rank results identically, and dot product is faster to compute. Many systems therefore normalize embeddings at insert time and search with dot product.
+
+Euclidean distance measures straight-line distance between points and is natural when magnitude itself is meaningful, as in some image, audio, or recommendation embeddings. Choosing the wrong metric can quietly destroy quality, and the correct choice is usually dictated by how the embedding model was trained. Model documentation typically states the intended metric, and evaluation on your own data should confirm it. A practical warning: some libraries return similarity scores where higher is better, others return distances where lower is better, and confusing the two produces results that are exactly backwards.
+
+## ANN algorithms and their trade-offs
+
+Four families of ANN algorithms account for most production systems. Each makes a different bargain among recall, latency, memory, build time, and update flexibility.
+
+HNSW, short for Hierarchical Navigable Small World, builds a multi-layer graph where each vector is a node connected to its near neighbors. Search starts at a sparse top layer, greedily moves toward the query, then descends through denser layers, refining the result. HNSW generally offers excellent recall at low latency and is the default index in many vector databases. Its costs are memory, because the graph edges add overhead on top of the raw vectors, and build time. Updates are supported but can degrade graph quality over time if deletions accumulate.
+
+IVF, or inverted file index, partitions the space into clusters using a method such as k-means. Each vector is assigned to its nearest cluster centroid, and a query searches only the few clusters whose centroids are closest to it. The number of clusters probed controls the recall and speed trade-off. IVF uses less memory than HNSW and builds quickly, but recall depends on how well the clustering matches the data, and skewed data can create overloaded clusters. IVF is often combined with quantization for very large collections.
+
+Product quantization, or PQ, attacks memory rather than search structure. It splits each vector into subvectors and replaces each subvector with the identifier of the closest entry in a learned codebook, compressing a vector from kilobytes to a few dozen bytes. Distances are then estimated from precomputed tables, which is fast and cache friendly. The price is approximation error in the distance estimates themselves, so PQ is often used to shortlist candidates that are then re-ranked with full vectors. Variants such as optimized PQ and scalar quantization, which simply stores each dimension in fewer bits, offer gentler compression with less recall loss.
+
+LSH, or locality-sensitive hashing, hashes vectors so that similar vectors tend to fall into the same bucket. A query hashes to a bucket and only compares against its contents. LSH is conceptually elegant and easy to distribute, but in practice graph and clustering methods usually deliver better recall at the same latency for embedding workloads, so LSH appears less often in modern vector databases. It remains relevant for certain deduplication and streaming problems.
+
+| Algorithm | Core idea | Strengths | Weaknesses | Good fit |
+| --- | --- | --- | --- | --- |
+| HNSW | Navigable neighbor graph | High recall, low latency | Memory heavy, slower builds | Most interactive search |
+| IVF | Cluster partitioning | Memory efficient, fast build | Recall sensitive to clustering | Large collections, batch friendly |
+| Product quantization | Compressed vector codes | Tiny memory footprint | Distance approximation error | Billion-scale, memory constrained |
+| LSH | Similarity-preserving hashing | Simple, distributable | Usually weaker recall per latency | Dedup, some streaming cases |
+| Exact flat search | Compare against everything | Perfect recall, simple | Linear cost per query | Small collections, ground truth |
+
+## Index parameters: recall, latency, and memory
+
+Every ANN index exposes knobs that move along a three-way trade-off. In HNSW, the number of connections per node influences memory and recall, the construction search width influences build time and graph quality, and the query search width, often called ef, directly trades latency for recall at query time. In IVF, the number of clusters and the number probed play analogous roles. In quantization, the code size trades memory against distance accuracy.
+
+The professional way to tune these parameters is empirical. Build a ground-truth set by running exact search on a sample of real queries, then measure recall at k, meaning how many of the true top k results the ANN index returns, alongside latency percentiles and memory use. Tune until recall is high enough that users cannot tell the difference, and no higher, because the last points of recall are the most expensive. Remember that latency at the 99th percentile, under concurrent load, with filtering applied, is the number users actually experience, not the average on an idle benchmark.
+
+<Callout title="Recall is a product decision">
+  There is no universally correct recall target. A recommendation carousel may be fine at 90 percent recall, while a retrieval system feeding a language model may need 98 percent or more, because a missed passage can change the final answer. Decide from user impact, then tune the index to match.
+</Callout>
+
+## Metadata filtering: where naive designs break
+
+Real queries rarely search the whole collection. They search within a tenant, a language, a date range, a product category, or documents a user is allowed to see. Vector databases therefore store metadata alongside embeddings and support filtered search. This sounds simple and is not. Applying the filter after ANN search can return too few results, because the nearest neighbors overall may all be filtered out. Applying it before search, by scanning only matching vectors, can be slow when the filter is broad. Pre-filtering inside the graph traversal can disconnect the graph when matching items are sparse.
+
+## Hybrid search: vectors plus keywords
+
+Embeddings capture meaning but can miss exact terms: product codes, error messages, rare names, and acronyms. Keyword search, classically BM25 over an inverted index, captures exact terms but misses paraphrases. Hybrid search runs both and fuses the rankings, commonly with reciprocal rank fusion, which combines result lists by rank rather than by incomparable raw scores. For enterprise search and retrieval-augmented generation, hybrid retrieval consistently beats either method alone, especially when queries mix natural language with identifiers.
+
+## Updates, deletes, and index maintenance
+
+Collections change. Documents are edited, products go out of stock, users delete their data, and privacy regulations may require erasure. Graph indexes handle inserts naturally, but deletes are often implemented as tombstones: the vector is marked deleted and skipped during search, while its graph edges remain. Over time, tombstones accumulate, memory grows, and recall and latency drift. Periodic index rebuilds or compaction restore quality, so operational planning must include them, especially for high-churn workloads.
+
+Embedding model upgrades are the largest maintenance event. Because vectors from different models are incomparable, switching models means re-embedding everything and rebuilding indexes, ideally into a parallel collection that is swapped in atomically once validated. Version your collections, keep the source text or a pointer to it, and treat re-embedding as a routine migration rather than an emergency. Storing the original content alongside the vector, or a reliable reference to it, is what makes that possible.
+
+## Choosing: dedicated database, extension, or library
+
+A database extension, such as pgvector for PostgreSQL, adds vector columns and ANN indexes to a database you already run. This is often the best starting point: transactions, joins, backups, and access control come for free, and vectors live next to the rows they describe, eliminating synchronization bugs. Extensions handle millions of vectors comfortably on suitable hardware. Their limits appear at very large scale, extreme query throughput, or when you need specialized features such as advanced quantization or multi-region vector replication.
+
+A library, such as FAISS or similar ANN toolkits, gives you index algorithms without a database around them. Libraries are ideal for offline pipelines, research, embedded use inside another service, and maximum control over memory layout. In exchange, you build persistence, concurrency, filtering, updates, and serving yourself. Many teams start with a library or extension, prove the product value, and move to a dedicated system only when scale demands it. That order is usually correct, because the hard part of vector search is rarely the index; it is data quality, evaluation, and product fit.
+
+## Use cases that justify the machinery
+
+Retrieval-augmented generation is the most visible use case: documents are chunked, embedded, and stored, and at question time the nearest chunks are placed in a language model's context so it can answer from evidence. Recommendations embed users and items and retrieve near neighbors as candidates for a ranking model. Image and audio search embed media so users can search by example or by description. Deduplication finds near-identical records, tickets, or listings by looking for vectors at extremely small distances. Anomaly detection flags items whose nearest neighbors are unusually far away. In each case the pattern is the same: embed once, index once, and answer similarity questions quickly and repeatedly.
+
+## Pitfalls worth knowing before production
+
+Several failure modes recur. Teams embed with one model and query with another, or silently change models and wonder why quality collapsed. They evaluate with synthetic queries that do not resemble real users. They ignore filter selectivity until a large tenant slows everyone else. They store vectors without source references and cannot rebuild after a model upgrade. They chase benchmark recall while neglecting latency under load, index build time during deploys, and backup and restore of indexes, which can be large and slow to regenerate.
+
+## Frequently asked questions
+
+### Do I need a vector database, or is my existing database enough?
+
+If you already run PostgreSQL or a similar system and your collection is in the thousands to low millions of vectors, an extension is usually enough and far simpler to operate. Reach for a dedicated vector database when scale, throughput, or specialized features outgrow that, not before.
+
+### How much recall loss does approximate search cause?
+
+With tuned HNSW or IVF indexes, recall at ten results commonly exceeds 95 percent and can exceed 99 percent, at a small fraction of exact-search latency. The right target depends on the application, and it should be measured against exact results on your own queries.
+
+### Can I mix embeddings from different models in one index?
+
+No. Vectors from different models live in different spaces, so distances between them are meaningless. Use one model per collection, and when upgrading models, re-embed the collection and rebuild the index, ideally swapping collections atomically.
+
+### What dimension size should embeddings have?
+
+Larger dimensions can capture more nuance but cost memory and latency on every query. Many production systems use a few hundred to about fifteen hundred dimensions. Some models support truncating vectors to fewer dimensions with modest quality loss, which is worth testing if memory is tight.
+
+### How does hybrid search improve results?
+
+Vector search finds paraphrases and conceptual matches, while keyword search finds exact terms, codes, and names. Fusing both rankings, often with reciprocal rank fusion and an optional re-ranking stage, covers weaknesses that either method has alone.
+
+## Conclusion
+
+Vector databases turn meaning into geometry and geometry into fast retrieval. Embeddings place similar items near each other, distance metrics define what near means, and approximate nearest neighbor algorithms such as HNSW, IVF, and product quantization make searching millions or billions of vectors practical by trading a little recall for a great deal of speed. Filtering, hybrid search, re-ranking, and careful maintenance turn that core capability into a production system.
+
+## Continue reading
+
+Explore related guides: [Databases: SQL vs NoSQL, The Complete Guide](/MachineAcademy/posts/databases-sql-vs-nosql-complete-guide/), [Data Structures Every Developer Should Master](/MachineAcademy/posts/data-structures-every-developer-should-master/), [How Large Language Models Work: Tokens, Transformers and Training Explained](/MachineAcademy/posts/how-large-language-models-work/).
+
+<ToolBox tools={['json-formatter', 'data-size-converter', 'base64-encoder', 'url-parser', 'slug-generator']} />
