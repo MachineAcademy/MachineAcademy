@@ -1,0 +1,99 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How GPUs Work and Why AI Runs on Them
+
+The graphics processing unit began as specialized hardware for drawing triangles on a screen, yet it became the engine of the artificial intelligence revolution. Training a modern large language model on CPUs alone would take so long as to be impractical, while clusters of GPUs complete the same work in weeks. That difference is not a small optimization; it is orders of magnitude, and it comes from a fundamentally different design philosophy. A CPU is built to do a few things very fast, with elaborate machinery for predicting branches and minimizing the latency of each instruction. A GPU is built to do an enormous number of simple things at once, accepting high latency for any single operation in exchange for staggering total throughput.
+
+This guide explains how GPUs are organized, how their memory hierarchy and programming model work, why matrix multiplication, the core operation of neural networks, maps so perfectly onto GPU hardware, and what limits GPU performance in practice, from memory bandwidth to interconnects between chips.
+
+## Two philosophies: latency versus throughput
+
+A modern CPU core is a masterpiece of sequential speed. It predicts which way branches will go, executes instructions out of order, speculatively runs ahead, and keeps large caches close to the core so that the next instruction rarely waits for memory. A typical high-end CPU has somewhere between eight and a few dozen cores, each capable of complex, independent control flow. It is optimized for latency: finishing one thread of work as quickly as possible.
+
+A GPU inverts every one of those choices. Instead of a few powerful cores, it contains thousands of simple arithmetic units. Instead of huge caches and branch predictors, it spends its transistor budget on computation and memory bandwidth. Instead of hiding latency with speculation, it hides latency with sheer numbers: when one group of threads waits for memory, the hardware instantly switches to another group that is ready. A single GPU operation may take longer than the equivalent CPU operation, but the GPU performs so many simultaneously that total throughput, measured in trillions of floating-point operations per second, dwarfs what a CPU can achieve on parallel workloads.
+
+<Callout title="Latency machine versus throughput machine">
+  A CPU minimizes the time to finish one task. A GPU maximizes the number of tasks finished per second. AI training is a throughput problem, which is why GPUs dominate it.
+</Callout>
+
+## Inside a GPU: streaming multiprocessors and warps
+
+The building block of an NVIDIA GPU is the streaming multiprocessor, or SM; AMD uses a similar structure called a compute unit. A large data-center GPU contains well over a hundred SMs, and each SM contains dozens of floating-point units, integer units, special-function units for operations such as exponentials, registers, and a small amount of fast shared memory. Threads are executed in groups called warps, typically thirty-two threads that run the same instruction at the same time on different data. This execution model is called SIMT, single instruction, multiple threads: the programmer writes code for one thread, and the hardware replicates it across the warp.
+
+The warp model has an important consequence called divergence. If threads within a warp take different branches of a conditional, the hardware executes each path in turn while masking off the threads that do not belong, wasting cycles. Programs that keep threads in a warp doing uniform work run efficiently; programs full of data-dependent branching do not. This is one reason GPUs excel at dense numerical work and struggle with irregular, pointer-chasing code such as traversing a linked list or interpreting bytecode. Each SM also holds many warps resident at once, and the warp scheduler switches between them whenever one stalls, which is how the GPU hides memory latency without caches and predictors on the CPU scale.
+
+## The memory hierarchy: bandwidth is king
+
+Arithmetic is cheap; moving data is expensive. A data-center GPU pairs its compute units with high-bandwidth memory, HBM, stacked beside the processor and connected through a very wide interface, delivering several terabytes per second of bandwidth, roughly an order of magnitude beyond typical CPU memory systems. Capacity matters just as much: current flagship accelerators carry around eighty gigabytes or more of HBM, and whether a model fits in that memory often determines how many GPUs a job needs before speed is even considered.
+
+Between HBM and the arithmetic units sit caches and programmer-managed shared memory. Shared memory inside each SM is small, on the order of a few hundred kilobytes, but extremely fast, and high-performance kernels explicitly stage data there to reuse it many times. Registers are faster still and hold the values each thread is actively computing. The central optimization problem of GPU programming is data reuse: load a value from HBM once, use it in as many calculations as possible, and keep the arithmetic units fed. Kernels are often described by their arithmetic intensity, the ratio of operations performed to bytes moved. Operations with high intensity, such as large matrix multiplications, are compute-bound and use the GPU well. Operations with low intensity, such as adding two vectors element by element, are memory-bound and finish at whatever speed memory allows, leaving most arithmetic units idle.
+
+## Why neural networks fit GPUs so perfectly
+
+A neural network, stripped of mystique, is mostly matrix multiplication. Each layer multiplies an input matrix by a weight matrix, adds biases, and applies a nonlinearity. Training adds a backward pass that computes gradients, which is again dominated by matrix multiplications, plus an optimizer step that updates billions of parameters with simple element-wise arithmetic. Attention mechanisms in transformers add their own matrix products for queries, keys, and values. At the scale of modern models, well over ninety percent of training computation is dense linear algebra.
+
+Matrix multiplication is almost the ideal GPU workload. It is massively parallel, since every output element is an independent dot product. It has high arithmetic intensity, because each input element is reused across many outputs, especially when matrices are large. It has uniform control flow with no data-dependent branching. And it maps directly onto specialized hardware: tensor cores, introduced by NVIDIA in the Volta generation and now present in various forms across vendors, perform small matrix multiply-accumulate operations in a single step, delivering several times the throughput of ordinary floating-point units, particularly at reduced precision. Formats such as FP16, BF16, and increasingly FP8 halve or quarter the memory traffic compared with FP32 while preserving enough numerical range for training, which is why mixed-precision training became standard practice.
+
+<Callout title="AI is matrix multiplication at scale">
+  Strip away the terminology and training a neural network is multiplying very large matrices, billions of times, with a backward pass that does the same. GPUs, and tensor cores especially, exist to do exactly that.
+</Callout>
+
+## Programming GPUs: CUDA, kernels, and frameworks
+
+Most developers never write GPU code directly. Frameworks such as PyTorch and TensorFlow translate model operations into calls to highly optimized libraries, including cuBLAS for matrix multiplication and cuDNN for neural network primitives, while compilers fuse element-wise operations into single kernels to avoid round trips to memory. Underneath, the dominant programming platform is NVIDIA's CUDA, which lets programmers write kernels, functions executed by thousands of threads, and manage memory transfers between host and device. AMD's ROCm provides a similar model, and abstraction layers such as Triton let developers write efficient kernels in a higher-level style that compiles across hardware.
+
+## Scaling beyond one GPU
+
+A single GPU, however powerful, cannot hold or train the largest models. Frontier training runs spread work across thousands or tens of thousands of GPUs using several forms of parallelism. Data parallelism replicates the model on each GPU, gives each replica a different slice of the batch, and averages gradients after each step. Tensor parallelism splits individual matrix multiplications across GPUs, which requires extremely fast communication because it happens inside every layer. Pipeline parallelism assigns different layers to different GPUs and streams micro-batches through them. These strategies combine in three-dimensional parallelism for the largest models, and inference uses its own variants to split a model across devices while keeping response latency low.
+
+Communication hardware therefore matters as much as computation. NVLink connects GPUs within a server at hundreds of gigabytes per second, far beyond the PCIe bus, and high-speed networks such as InfiniBand or advanced Ethernet connect servers into clusters. When communication cannot keep pace with computation, GPUs wait, and scaling efficiency collapses. This is why AI data centers are designed as integrated systems, racks of GPUs with matched interconnects, power delivery, and liquid cooling, rather than as collections of individual servers. The same logic explains the economics: a flagship GPU consumes hundreds of watts, a training cluster consumes megawatts, and performance per watt is a first-order design constraint.
+
+## GPUs versus CPUs and specialized accelerators
+
+The comparison with CPUs is not that one is better, but that each suits different shapes of work. CPUs remain superior for sequential logic, operating systems, databases with irregular access patterns, and the control plane of any system. Every GPU server still contains CPUs to run the operating system, load data, and orchestrate the accelerators. Specialized AI accelerators push further in the GPU's direction: Google's TPUs organize arithmetic into systolic arrays optimized for matrix multiplication, and various startups build chips for inference efficiency. GPUs retain the advantage of flexibility and a mature software ecosystem, which is why they remain the default even where specialized silicon is technically competitive.
+
+| Property | CPU | GPU |
+| --- | --- | --- |
+| Design goal | Low latency for few threads | High throughput for many threads |
+| Core count | Roughly 8 to 64 complex cores | Thousands of simple arithmetic units |
+| Control flow | Branch prediction, out-of-order execution | Warps executing in lockstep, divergence is costly |
+| Memory system | Large caches, moderate bandwidth | HBM with terabytes per second, small shared memory |
+| Best workloads | Sequential logic, operating systems, irregular code | Matrix multiplication, graphics, dense numerical work |
+| AI role | Orchestration, data loading, small models | Training and large-scale inference |
+
+## Inference: the other half of AI computing
+
+Training gets the headlines, but inference, running a trained model to answer requests, dominates long-term cost for deployed systems. Inference has a different shape. Generating text one token at a time is often memory-bound, because each step must read the entire model's weights from HBM to produce a single token, so bandwidth and capacity matter more than raw arithmetic. Batching many users' requests together raises arithmetic intensity and improves efficiency, at the cost of latency for each individual. Quantization, storing weights in eight or even four bits, reduces memory traffic and lets larger models fit on fewer GPUs. Techniques such as speculative decoding use a small draft model to propose tokens that the large model verifies in parallel. The GPU characteristics that matter shift with the workload, which is why inference-optimized hardware emphasizes memory bandwidth and energy efficiency over peak floating-point throughput.
+
+## Frequently asked questions
+
+### Why can a GPU train AI models so much faster than a CPU?
+
+Because neural network training is dominated by matrix multiplication, which is massively parallel with uniform control flow. A GPU performs thousands of these operations simultaneously and feeds them with high-bandwidth memory and tensor cores, while a CPU's few latency-optimized cores cannot match that throughput on dense numerical work.
+
+### What is a tensor core?
+
+A tensor core is specialized hardware inside modern GPUs that performs a small matrix multiply-accumulate operation in one step. It delivers several times the throughput of ordinary floating-point units for the matrix operations at the heart of deep learning, especially at reduced precisions such as BF16 and FP8.
+
+### Why does GPU memory capacity matter so much?
+
+A model, its gradients, optimizer state, and activations must fit in GPU memory during training, and the weights plus key-value cache must fit during inference. If they do not fit, the work must be split across more GPUs, adding communication overhead and cost, or use slower offloading to CPU memory.
+
+### Are GPUs only useful for AI and graphics?
+
+No. The same throughput-oriented design accelerates scientific simulation, weather modeling, molecular dynamics, cryptography research, video processing, and large-scale data analytics. Any workload with abundant parallelism and regular data access is a candidate; irregular, branch-heavy code usually is not.
+
+### What limits GPU performance in practice?
+
+Most often memory bandwidth, insufficient parallelism to hide latency, communication between GPUs in large clusters, and power and cooling limits. Peak floating-point figures assume ideal conditions; real utilization depends on batch size, kernel efficiency, data pipelines, and interconnect speed.
+
+## Conclusion
+
+GPUs work by trading the CPU's pursuit of single-thread speed for massive parallel throughput: thousands of simple arithmetic units organized into streaming multiprocessors, executing warps of threads in lockstep, fed by high-bandwidth memory, and accelerated by tensor cores built for matrix multiplication. AI runs on them because deep learning, at its core, is matrix multiplication repeated at enormous scale, a workload with exactly the parallelism, uniformity, and data reuse that GPU architecture rewards. The limits are equally architectural: memory bandwidth and capacity, divergence, interconnect speed, and power. Understanding those trade-offs explains everything from why training clusters look the way they do, to why inference economics differ from training, to why the contest for AI hardware is really a contest over memory systems and software ecosystems as much as raw arithmetic.
+
+## Continue reading
+
+Explore related guides: [How CPUs Work: Fetch, Decode, Execute and the Machinery of Speed](/MachineAcademy/posts/how-cpus-work-fetch-decode-execute/), [Neural Networks Explained From Scratch: Neurons, Weights and Learning](/MachineAcademy/posts/neural-networks-explained-from-scratch/), [How Large Language Models Work: Tokens, Transformers and Training Explained](/MachineAcademy/posts/how-large-language-models-work/).
+
+<ToolBox tools={['data-size-converter', 'image-size-checker', 'image-compressor', 'bulk-image-resizer', 'scientific-calculator']} />

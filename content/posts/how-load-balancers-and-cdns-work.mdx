@@ -1,0 +1,109 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Load Balancers and CDNs Make Websites Fast
+
+When you open a popular website, your request almost never travels to a single computer and waits politely for an answer. It is routed, balanced, cached, and often answered from a machine a few kilometres away. Two pieces of infrastructure make this possible: load balancers, which spread traffic across many servers so no one machine is overwhelmed, and content delivery networks, or CDNs, which copy content to locations around the world so it travels a shorter distance to reach you. Together they explain why a site can serve millions of visitors at once, stay online when individual servers fail, and still feel instant on another continent.
+
+This guide explains both systems from first principles: why one server is never enough, how load balancers choose where each request goes, how CDNs decide what to cache and where, and the physics of latency that no clever software can repeal.
+
+## Why a single server stops being enough
+
+A single web server has hard limits: fixed CPU cores, fixed memory, a network interface with maximum throughput, and an operating system that can track only so many simultaneous connections. A modest virtual server might handle a few thousand cheap requests per second, but far fewer if each triggers database queries or image processing. When traffic exceeds capacity, requests do not slow down gracefully; they queue, time out, and fail, often all at once as retries pile onto the original load.
+
+Failure is the other problem. Disks die, processes crash, deployments go wrong, and data centres lose power. If one machine is the website, that machine being down means the website is down. Vertical scaling, buying a bigger server, only postpones these limits and concentrates risk. The alternative is horizontal scaling: run many ordinary servers, treat them as interchangeable, and put a load balancer in front to decide which one handles each request. This only works if servers are stateless or share state elsewhere, so any of them can answer any request.
+
+<Callout title="Scale out, not just up">
+  A bigger server raises the ceiling but keeps a single point of failure. Many interchangeable servers behind a load balancer raise capacity, absorb failures, and let you repair machines without downtime.
+</Callout>
+
+## Layer 4 versus Layer 7 load balancing
+
+Load balancers are described by the network layer at which they operate. A Layer 4 balancer works at the transport layer, with TCP and UDP. It sees IP addresses, ports, and connection state, but never reads the HTTP request inside. It forwards connections to a chosen backend with very little processing, making it extremely fast and protocol-agnostic. The trade-off is blindness: it cannot route based on URL, headers, or cookies.
+
+A Layer 7 balancer works at the application layer and understands HTTP and HTTPS. It terminates the client's connection, parses the request, and can route based on path, host name, headers, or cookies before opening its own connection to a backend. This enables sending `/api` traffic to one server pool and `/images` to another, or releasing a new software version to a small percentage of users. The cost is more CPU per request and more complexity. Large systems often chain both: a fast Layer 4 tier distributes connections across many Layer 7 balancers, which route intelligently to application servers.
+
+## How the balancer chooses: scheduling algorithms
+
+Given a pool of healthy servers, the balancer needs a rule for picking one. Round-robin is simplest: requests go to servers in turn, with weighted variants giving stronger machines a larger share. It works when requests cost roughly the same and servers are identical, but it is blind to reality; a server stuck on a slow request keeps receiving new work on schedule.
+
+Least-connections routing sends each new request to the server with the fewest active connections, optionally weighted by capacity. Because busy servers accumulate connections, this steers traffic away from struggling machines and suits workloads where request durations vary widely. Its weakness is that connection count is only a proxy for load; one connection doing heavy computation counts the same as an idle one.
+
+Consistent hashing solves a different problem: sometimes the same client or key should keep landing on the same server, for example when servers cache data in memory and a hit is far cheaper than recomputing. Hashing onto a ring of servers gives stable assignments, and when a server is added or removed only a small fraction of assignments move. The same idea underpins distributed caches and storage systems.
+
+| Algorithm | How it picks a server | Best for | Weakness |
+| --- | --- | --- | --- |
+| Round-robin | In turn, optionally weighted | Uniform servers and requests | Ignores actual load |
+| Least connections | Fewest active connections | Variable request durations | Connection count is only a proxy |
+| Consistent hashing | Hash of client or key onto a ring | Cache locality, stable routing | Can create hot spots |
+| Random with two choices | Sample two, take the less loaded | Large fleets | Needs load information |
+
+## Health checks, sticky sessions, and TLS termination
+
+A balancer is only useful if it stops sending traffic to broken servers. Health checks probe each backend regularly, from a simple TCP connection attempt to a full HTTP request against a dedicated endpoint verifying the application and its critical dependencies. Failing servers leave rotation and return when they recover. Depth is a balance: too shallow and a server returning errors keeps receiving traffic; too deep and one dependency outage can mark every server unhealthy, turning a partial problem into a total one.
+
+Sticky sessions deliberately send a user back to the same server, usually via a cookie or client-address hash. This helps legacy applications storing session data in local memory, but it unbalances load, loses sessions when a server fails, and complicates scaling. Modern systems prefer stateless servers with sessions in a shared store or signed tokens, keeping stickiness as a fallback.
+
+TLS termination means the balancer, not each backend, decrypts HTTPS. Certificates live in one place, backends are spared repetitive cryptographic work, and the balancer can inspect requests for Layer 7 routing. Traffic to backends may stay unencrypted inside a trusted network or be re-encrypted for defence in depth. Termination concentrates sensitive keys, so balancers must be hardened and monitored like any security boundary.
+
+## CDNs and the edge: bringing content closer
+
+Even with perfect load balancing, distance remains. If your servers are in Virginia and your visitor is in Sydney, every request crosses an ocean, and no server upgrade changes that. A CDN attacks distance itself. It operates many points of presence, or PoPs, in cities worldwide, each with edge servers storing copies of your content. Visitors are directed to a nearby PoP, and if that edge server holds a fresh copy, it answers immediately without contacting your origin servers.
+
+Static assets such as images, stylesheets, scripts, fonts, and video segments are therefore almost always served through a CDN. They are identical for every visitor, change rarely, and make up most of a page's bytes. Serving them from the edge cuts latency, origin load, and bandwidth costs, leaving the origin, behind its load balancer, to handle only requests needing fresh or personalised computation.
+
+<Callout title="Load balancers spread work, CDNs shorten distance">
+  A load balancer decides which server should handle a request. A CDN decides how close to the user that answer can be produced. Fast, resilient sites need both.
+</Callout>
+
+## Cache hits, misses, origin shield, and invalidation
+
+CDN behaviour revolves around the cache. A cache hit means the edge holds a valid copy and serves it directly, typically in milliseconds. A cache miss means it must fetch the object from the origin, serve it, and store it according to the caching rules in the response headers. The cache hit ratio, the share of requests answered from the edge, is the key CDN metric: raising it from 80 to 95 percent cuts origin traffic by more than half.
+
+Mechanisms protect the origin when misses happen. Request collapsing combines simultaneous misses for the same object into one origin fetch. An origin shield adds an intermediate caching layer between edge PoPs and the origin, so misses from dozens of cities funnel through one shield cache that often already holds the object. Together they prevent the thundering herd, where a popular object expiring makes thousands of edge servers stampede the origin at once.
+
+Invalidation is caching's hard counterpart: when content changes, stale copies must go. A short time-to-live lets copies expire on their own, while explicit purge requests drop specific URLs immediately, essential when an error must be corrected fast. Many teams avoid the problem structurally by versioning file names, so changed files get new URLs and old copies become irrelevant. Balancing freshness against hit ratio is a constant negotiation, and wrong headers in either direction are a classic source of incidents.
+
+## Anycast, DNS routing, and the physics of latency
+
+How does a visitor find the nearest edge server? DNS-based routing answers the domain lookup with a PoP address chosen using the resolver's location and current load. Anycast instead announces the same IP address from many locations, and internet routing naturally delivers each packet to a nearby announcement. Anycast reacts quickly to failures, since withdrawing an announcement reroutes traffic automatically, which is why it is widely used for DNS itself and for large CDN and security networks.
+
+Underneath sits physics. Light in fibre travels at roughly two-thirds of its vacuum speed, about 200 kilometres per millisecond, so a round trip between continents costs well over a hundred milliseconds before any server works. Connection handshakes add further round trips that compound across the many requests a page makes. This is why proximity beats raw server power for perceived speed, why connection reuse and request-multiplexing protocols matter, and why a nearby edge feels instant while a distant origin feels sluggish on identical hardware.
+
+## DDoS absorption and the dynamic content problem
+
+Distribution also buys resilience. In a distributed denial-of-service attack, traffic floods try to exhaust a target's bandwidth or connection capacity. A large CDN or anycast network absorbs the flood across hundreds of locations, filtering malicious requests at the edge with rate limits and challenges while legitimate traffic continues. Spread so thin, no single link saturates, and the origin hidden behind the edge may never see the worst of it. The architecture that makes sites fast also makes them hard to knock over.
+
+The remaining frontier is dynamic content: personalised pages, search results, carts, and API responses that differ per user and cannot simply be copied everywhere. CDNs cache the static shell of a page and fill in personalised fragments separately, cache API responses for a few seconds to absorb bursts, keep warm origin connections to avoid repeated handshakes, and increasingly run small programs at the edge to personalise or assemble responses near the user. The principle is unchanged: do as much as possible close to the visitor, and send only what truly must reach the origin.
+
+## Frequently asked questions
+
+### What is the difference between a load balancer and a CDN?
+
+A load balancer distributes requests across origin servers so none is overloaded and failures are routed around. A CDN copies cacheable content to edge locations worldwide so visitors are served from nearby. They complement each other: the CDN absorbs most traffic, and the balancer manages what reaches the origin.
+
+### Should I choose Layer 4 or Layer 7 load balancing?
+
+Choose Layer 4 for maximum throughput with arbitrary TCP or UDP traffic and simple distribution. Choose Layer 7 when routing must depend on URLs, headers, or cookies, or when you want TLS termination and HTTP-aware features. Large systems often use both in sequence.
+
+### Why do sticky sessions cause problems?
+
+They pin users to specific servers, unbalancing load, losing sessions when a server fails, and complicating deployments. Stateless servers with shared session storage let any server handle any request, which is what makes load balancing and horizontal scaling work smoothly.
+
+### How long should CDN cache lifetimes be?
+
+Long lifetimes raise hit ratio and speed but delay updates; short lifetimes keep content fresh at the cost of more origin traffic. Versioned file names allow very long lifetimes for static assets, while HTML usually gets short lifetimes or explicit purging.
+
+### Can a CDN help with dynamic, personalised pages?
+
+Yes, though differently. It can cache page shells and shared fragments, briefly cache API responses, reuse origin connections, and run edge code for personalisation. Even when nothing is cached, the nearby edge connection removes much of the latency.
+
+## Conclusion
+
+Load balancers and CDNs solve two halves of one problem. Load balancers make the origin scalable and fault-tolerant by spreading requests across interchangeable servers using round-robin, least-connections, or consistent hashing, guarded by health checks and freed from sticky state. CDNs make delivery fast by moving content copies to edge points of presence, maximising cache hits, shielding the origin, and routing users via anycast or DNS to the nearest location. Both absorb attacks that would crush a single server. Behind every fast website is this division of labour: compute in a few well-run places, deliver from everywhere, and respect the speed of light.
+
+## Continue reading
+
+Explore related guides: [Cloud Computing Explained: IaaS, PaaS, and SaaS Without the Confusion](/MachineAcademy/posts/cloud-computing-explained-iaas-paas-saas/), [How the Internet Actually Works: From Click to Page](/MachineAcademy/posts/how-the-internet-actually-works/), [How Search Engines Rank Pages: Crawling, Indexing, and the Signals That Matter](/MachineAcademy/posts/how-search-engines-rank-pages/).
+
+<ToolBox tools={['website-status-checker', 'ssl-checker', 'dns-lookup', 'image-compressor', 'meta-tag-generator']} />

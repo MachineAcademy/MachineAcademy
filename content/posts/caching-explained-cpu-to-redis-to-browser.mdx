@@ -1,0 +1,117 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# Caching Explained: From CPU Cache to Redis to Browser Cache
+
+Caching is one of the oldest and most powerful ideas in computer science, and it appears at almost every layer of a modern system. A processor keeps recent data in tiny, fast memory beside its cores, an operating system keeps files in spare RAM, a database keeps hot pages in a buffer pool, and applications, browsers, and content delivery networks keep copies in Redis, on disk, and in cities worldwide. The bet is identical: data needed recently, or near data that was needed, will probably be needed again, so a nearby copy beats fetching or recomputing it.
+
+This guide follows that bet through the whole stack, from nanoseconds inside a CPU to milliseconds across the internet. We will cover the locality principle that makes caching work, cache lines, page caches and buffer pools, application caching patterns, eviction policies, the famously hard problem of invalidation, cache stampedes, HTTP caching headers, CDNs, and when caching is the wrong tool.
+
+## The locality principle: why caching works at all
+
+Caching works because programs do not access memory uniformly at random. They exhibit locality in two forms. Temporal locality means recently accessed data is likely to be accessed again soon: a loop counter, a hot configuration value, a popular product page. Spatial locality means data near recently accessed data is likely to be accessed next: the next array element, the next field of a record, the next instruction. A small fraction of data typically accounts for most accesses.
+
+Every cache exploits this skew with the same design. A small, fast store sits in front of a larger, slower one. On a hit, the fast store answers. On a miss, data is fetched from behind, stored in the cache, and returned, on the theory that it will be requested again. The questions never change: how large, what granularity, what to evict, and how to avoid stale data? Only the answers differ by layer.
+
+Hit rate matters more than raw speed. Average latency equals hit time plus miss rate multiplied by miss penalty, so a cache that is slightly slower but hits far more often usually wins. This is why engineers measure hit ratios obsessively and why a modest increase in cache size can produce an outsized improvement when it captures the whole working set, while the same increase does almost nothing when accesses are truly random.
+
+<Callout title="The one idea behind every cache">
+  Locality means access patterns are skewed: recently used and nearby data are far more likely to be reused. Every cache, from CPU memory to a global CDN, trades a little fast storage for a large cut in average latency.
+</Callout>
+
+## CPU caches: L1, L2, L3 and cache lines
+
+The fastest caches live inside the processor. A modern core typically has a private L1 cache of a few tens of kilobytes, split into instruction and data caches, a larger private L2 cache of hundreds of kilobytes to a few megabytes, and a shared L3 cache of many megabytes. Latency grows at each level: an L1 hit takes a few clock cycles, L2 perhaps a dozen, L3 a few dozen, and main memory several hundred cycles. One trip to RAM can waste the equivalent of hundreds of instructions, so cache behavior often decides real program speed.
+
+CPU caches store cache lines, typically 64 bytes of contiguous memory, rather than individual bytes, because spatial locality makes neighboring bytes likely to be needed next. Reading one array element brings in the whole line, so the following elements are served from L1. Sequential array iteration is therefore far faster than random jumping, and data layout matters: packing hot fields together uses each line better than pointers to scattered objects. When threads modify different variables sharing one line, it bounces between cores and performance collapses, a problem called false sharing. MESI-family coherence protocols keep copies consistent, but that traffic is not free. Usually memory access, not arithmetic, is the bottleneck.
+
+## The operating system page cache and database buffer pool
+
+The operating system maintains a page cache: file data read from disk is kept in otherwise unused RAM, so rereading a file is served from memory instead of storage. Writes are buffered as dirty pages and flushed later, so durability requires explicit synchronization. This explains why a rebooted server feels slow, then speeds up, and why spare RAM helps: it becomes cache.
+
+Databases implement their own version, the buffer pool. PostgreSQL and MySQL's InnoDB keep hot data and index pages in their own memory, track dirty pages, and write them back safely through a write-ahead log. When the working set fits in RAM, reads rarely touch disk, so the buffer pool hit ratio is a key health metric.
+
+## Application caches: Redis and Memcached
+
+At the application layer, developers cache explicitly, usually in an in-memory key-value store. Memcached is the minimalist original: a distributed hash table storing opaque values by key, with no persistence and no richer structures. Redis adds hashes, lists, sets, sorted sets, streams, optional persistence, replication, and clustering, suiting sessions, rate limiting, and queues too. Both answer in well under a millisecond locally.
+
+Good candidates are expensive computations, slow queries, rendered fragments, and rate-limited third-party data. The cache key must capture every input affecting the result, including user, language, and permissions; forgetting one can serve one user's data to another, a security bug.
+
+## Caching patterns: cache-aside, read-through, write-through, write-back
+
+Four patterns describe how cache and database are coordinated. In cache-aside, or lazy loading, the application checks the cache first; on a miss it loads from the database, stores the value, and returns it. It is the most common pattern: simple, and it caches only requested data. In read-through, the cache itself loads on a miss, so application code talks only to the cache.
+
+Write patterns decide what happens when data changes. Write-through updates database and cache together, so cached data stays current, at the cost of writing data that may never be read. Write-back, or write-behind, flushes asynchronously: fast, but writes can be lost if the cache fails first. Write-around writes only to the database, avoiding pollution by rarely read data.
+
+| Pattern | Read path | Write path | Main strength | Main risk |
+| --- | --- | --- | --- | --- |
+| Cache-aside | App loads on miss | App updates database, invalidates cache | Simple, caches only hot data | Stale reads if invalidation is missed |
+| Read-through | Cache loads on miss | Varies | Clean application code | Cache must know the data source |
+| Write-through | Cache usually warm | Database and cache together | Cached data always current | Extra write latency and churn |
+| Write-back | Cache usually warm | Cache first, database later | Fastest writes | Data loss if cache crashes |
+
+## Eviction: LRU, LFU and TTL
+
+Caches are finite, so something must leave when space runs out. Least recently used, or LRU, evicts the entry untouched longest, betting that recency predicts reuse; it is the common default and is approximated efficiently in hardware and in Redis. Least frequently used, or LFU, evicts the lowest access counts, protecting popular items from one-off bursts, but adapts slowly when popularity shifts. Real systems often blend or approximate both.
+
+Time-to-live, or TTL, expires each entry after a fixed duration, bounding staleness. It is blunt: too short wastes the cache, too long serves old data. Combine eviction for capacity, TTL for freshness, and invalidation for urgent changes.
+
+## Invalidation, stampedes and the hard problems
+
+"There are only two hard things in computer science: cache invalidation and naming things." The joke endures because invalidation really is where caching gets difficult. Once data exists in two places, they can disagree. Deleting a key on change sounds easy until updates flow through many services and jobs, any of which can forget. Races can even resurrect stale values: a slow reader reloads an old value after a writer deletes the key.
+
+A cache stampede, or thundering herd, occurs when a popular key expires and hundreds of concurrent requests miss at once, hammering the database with identical work. Defenses include request coalescing, locking, refreshing hot keys early, and jittering TTLs. Conversely, a warm cache can mask a database outage until entries expire and full load returns suddenly, so plan for cold caches.
+
+<Callout title="Design for the miss, not just the hit">
+  A warm cache hides real load from the database behind it. Jitter TTLs, coalesce rebuilds of hot keys, and ensure the system can survive the day the cache starts cold.
+</Callout>
+
+## HTTP and browser caching: Cache-Control and ETag
+
+The web has its own caching layer, specified in HTTP. Responses carry a Cache-Control header telling browsers and intermediaries what they may store and for how long: max-age sets a freshness lifetime in seconds, no-cache means store but revalidate before use, no-store forbids storage, private restricts caching to the user's browser, and public permits shared caches. Versioned assets with a content hash in the filename can be cached for a year, since changes get a new URL.
+
+When a stored response goes stale, the browser can revalidate instead of downloading it again. The server originally supplied a validator: an ETag, an opaque version identifier, or a Last-Modified timestamp. The browser sends If-None-Match with the ETag, and if the resource is unchanged the server replies 304 Not Modified with no body. ETags are precise but must be consistent across servers; timestamps are simpler but coarser. Either way, repeat visits become a tiny round trip.
+
+## The CDN layer: caching at the edge
+
+A content delivery network extends HTTP caching across geography. Edge servers in many cities store cacheable responses close to users, so requests are served nearby instead of crossing an ocean to the origin. This cuts latency and shields the origin. Beyond static assets, CDNs cache HTML for anonymous visitors, short-TTL API responses, and stale content during origin failures.
+
+CDNs obey the same headers, plus purge-by-URL or purge-by-tag controls, though propagation takes time and TTLs remain the safety net.
+
+## When not to cache
+
+Caching is not free, and some data should never be cached, or only with great care. Personalized or sensitive responses, such as account pages, must not land in shared caches; one misconfigured header can serve one user's page to another. Constantly changing, rarely read data gains nothing. Strongly consistent operations, like checking a balance or claiming a username, should read the authoritative store: a stale answer is worse than a slow one.
+
+Every cache also adds operational cost, and stale-data bugs are timing-dependent and hard to reproduce. Cache only where measurement shows a bottleneck, and keep a bypass or purge path.
+
+## Frequently asked questions
+
+### What is the difference between Redis and Memcached?
+
+Memcached is a simple distributed key-value cache for opaque values. Redis adds rich data structures, optional persistence, replication, and clustering, so it also serves sessions, queues, and counters.
+
+### How long should a TTL be?
+
+As long as the data can safely be stale, and no longer. Reference data might live for hours, prices for seconds. Add random jitter so keys do not expire simultaneously and cause a stampede.
+
+### What is a cache stampede?
+
+It is the surge when a popular key expires and many concurrent requests miss at once, all querying the database. Coalescing rebuilds, locking, early refresh, and jittered TTLs prevent it.
+
+### What do ETag and Cache-Control do?
+
+Cache-Control tells browsers and CDNs whether a response may be stored and how long it stays fresh. An ETag is a version identifier for revalidating a stale copy; if unchanged, the server returns 304 Not Modified instead of the full body.
+
+### Why is cache invalidation considered so hard?
+
+Cached copies can disagree with the source of truth, and every write path in every service must remember to invalidate. Races can even resurrect stale values after deletion, so TTLs remain an essential backstop.
+
+## Conclusion
+
+From a 64-byte cache line to a planet-wide CDN, caching is one idea repeated at every scale: exploit locality by keeping copies near consumers, and pay for speed with the risk of staleness. CPU caches hide memory latency, page caches and buffer pools hide disk latency, Redis and Memcached hide database and computation costs, and HTTP headers plus CDNs hide network distance. The engineering lies in keys, TTLs, eviction, stampede defenses, and knowing what must never be served stale. Master those, and caching remains computing's most reliable performance technique.
+
+## Continue reading
+
+Explore related guides: [How CPUs Work: Fetch, Decode, Execute and the Machinery of Speed](/MachineAcademy/posts/how-cpus-work-fetch-decode-execute/), [Databases: SQL vs NoSQL, The Complete Guide](/MachineAcademy/posts/databases-sql-vs-nosql-complete-guide/), [Cloud Computing Explained: IaaS, PaaS, and SaaS Without the Confusion](/MachineAcademy/posts/cloud-computing-explained-iaas-paas-saas/).
+
+<ToolBox tools={['data-size-converter', 'json-formatter', 'text-diff', 'slug-generator', 'meta-tag-generator']} />

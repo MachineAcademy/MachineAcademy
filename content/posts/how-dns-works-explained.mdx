@@ -1,0 +1,118 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How DNS Works: The Internet's Phone Book, Step by Step
+
+Every time you type a website name into a browser, open an app, or send an email, a quiet translation happens before any real connection begins. Computers route traffic using IP addresses, numeric identifiers such as 93.184.216.34 or the longer IPv6 form 2606:2800:220:1:248:1893:25c8:1946. People remember names such as example.com. The Domain Name System, or DNS, is the distributed system that translates human-friendly names into the addresses and other records machines need. It is often called the internet's phone book, but that analogy understates it: there is no single phone book, no central computer that knows every name, and no moment when the whole system updates at once. Instead, DNS is a hierarchy of databases spread across the planet, answering billions of questions a day, usually in a few hundredths of a second.
+
+This guide explains DNS from first principles: why it exists, how its hierarchy is organized, what a recursive resolver does, how a query travels step by step, what the common record types mean, how caching works, why "propagation" is mostly a myth, and how protections such as DNS over HTTPS, DNS over TLS, and DNSSEC fit in. It also covers anycast and the failures you are most likely to meet.
+
+## Why DNS exists
+
+In the earliest days of networking, a single text file called HOSTS.TXT listed every host on the network, and each machine periodically downloaded a copy. That worked for a few hundred computers run by people who knew one another. It could never work for billions of devices owned by strangers: the file would be enormous, constantly out of date, and a single point of failure and control.
+
+DNS, designed by Paul Mockapetris in 1983 and described in RFC 1034 and RFC 1035, replaced that model with delegation. Responsibility for names is divided and handed down. The owner of a domain controls its records and can change them without asking anyone else, while the rest of the internet discovers those changes by asking the right servers. Names form a tree, read right to left: in www.example.com, com is the top-level domain, example is a domain beneath it, and www is a subdomain within example. No server needs to know everything; each only needs its own piece and where to send questions about the pieces below.
+
+<Callout title="Names are for people, addresses are for routing">
+  Routers forward packets toward IP addresses, not names. DNS bridges that gap, and because it is consulted before almost every connection, its speed and reliability shape how fast the whole internet feels.
+</Callout>
+
+## The hierarchy: root, top-level domains, and authoritative servers
+
+At the top of the tree sits the root, represented by a trailing dot usually omitted in writing. The root zone lists the servers for each top-level domain, or TLD, such as com, org, and country codes such as uk, de, and bd. There are thirteen logical root server identities, a.root-servers.net through m.root-servers.net, but each is served by many physical machines worldwide using anycast, so the root is far more resilient than the number thirteen suggests.
+
+Below the root, each TLD has authoritative servers operated by a registry. The com registry knows which name servers are responsible for example.com, because that is recorded when the domain is registered through a registrar. It does not normally know the address of www.example.com; it only knows where to ask next. That referral is the essence of delegation.
+
+At the bottom are the authoritative name servers for individual domains. These hold the records the owner publishes: website addresses, mail servers, text records, and more. When you edit records in a hosting panel or cloud DNS console, you are editing a zone, the collection of records under one authority. A domain usually has several authoritative servers in different locations, so one failure does not silence the name.
+
+## The recursive resolver: your agent in the system
+
+Your laptop or phone almost never walks this hierarchy itself. It asks a recursive resolver, typically run by your internet provider, your company, or a public provider such as Cloudflare, Google, or Quad9. The small software on your device is a stub resolver: it asks one question and expects a complete answer, while the recursive resolver chases referrals across the hierarchy and returns the final result.
+
+## A query, step by step
+
+Suppose your browser needs the address of www.example.com and nothing is cached. First, your device checks its local cache and hosts file; if the name was resolved recently, no network traffic is needed. Otherwise the stub resolver queries the recursive resolver, usually over UDP port 53, asking for the A record (IPv4) and often the AAAA record (IPv6) at the same time.
+
+Second, the recursive resolver checks its own cache. If another customer asked moments ago and the answer has not expired, it replies immediately. If not, it starts at the top and asks a root server where www.example.com is. The root does not know, but it refers the resolver to the servers for com.
+
+Third, the resolver asks a com TLD server, which does not know the final address either, but knows example.com is delegated to a particular set of authoritative servers and returns them as a referral. Fourth, the resolver asks one of those authoritative servers, which does know and returns the address plus a time to live saying how long it may be cached. Finally, the resolver passes the answer to your device, caches it, and your browser connects. Uncached, this typically takes tens of milliseconds; cached, almost no time at all.
+
+<Callout title="Referrals, not answers, move you down the tree">
+  Root and TLD servers rarely answer your exact question. They refer the resolver to the next level down. Only the authoritative server for a domain gives the definitive answer for names inside it.
+</Callout>
+
+## Record types you will actually meet
+
+A zone contains records of different types, each answering a different kind of question. Knowing the common ones makes most DNS panels and troubleshooting output readable.
+
+| Record type | What it holds | Typical use |
+| --- | --- | --- |
+| A | An IPv4 address | Pointing a name at a web server |
+| AAAA | An IPv6 address | The IPv6 equivalent of an A record |
+| CNAME | Another name as an alias | Pointing www at a hosting platform |
+| MX | A mail server and priority | Directing email delivery |
+| TXT | Arbitrary text | Verification, SPF, DKIM, DMARC |
+| NS | Authoritative servers for a zone | Delegating a domain or subdomain |
+| SOA | Start of authority metadata | Zone serial and caching timers |
+
+## TTL and caching: why answers are remembered
+
+Every record carries a time to live, or TTL, in seconds, telling resolvers how long they may reuse an answer. A TTL of 3600 means one hour. Caching is what makes DNS fast and survivable: popular names are answered from nearby caches, authoritative servers are shielded from the full load of the internet, and brief outages often go unnoticed because cached answers keep working.
+
+TTL is also a trade-off. Long TTLs reduce query volume and improve resilience but slow down changes, because resolvers holding the old answer keep using it until it expires. Short TTLs such as 60 or 300 seconds make changes take effect quickly and suit services that move or fail over, at the cost of more queries. Before a planned migration, professionals often lower the TTL a day ahead, make the change, confirm it works, then raise the TTL again. Negative answers are cached too, which is why a newly created subdomain can lag for people who asked about it too early.
+
+## The propagation myth
+
+People say a DNS change needs time to "propagate," as if the new record were copied server to server around the world. That is not what happens. Authoritative servers hold the new value as soon as the zone is updated, usually within seconds. What takes time is old cached answers expiring across thousands of independent resolvers, each honoring the TTL it was given. There is no global progress bar and no way to force other people's caches to refresh early.
+
+## DNS over HTTPS and DNS over TLS
+
+Classic DNS travels in plain text over UDP, so anyone on the path can see which names you look up and potentially forge answers. Two encrypted transports address this. DNS over TLS, or DoT, wraps queries in TLS on dedicated port 853. DNS over HTTPS, or DoH, carries queries inside ordinary HTTPS on port 443, making them hard to distinguish from web traffic and easy to deploy.
+
+## DNSSEC: proving answers are genuine
+
+Encryption protects a conversation; DNSSEC protects the data itself. The owner of a zone cryptographically signs its records, and validating resolvers can check that an answer really came from the zone owner and was not altered. Trust chains from the root down: the root signs keys for TLDs, TLDs sign keys for domains, anchored in a root trust anchor configured in resolvers.
+
+DNSSEC does not hide or encrypt queries; it provides authenticity and integrity. Adoption has been gradual because signing adds operational complexity and mistakes can make a domain unreachable to validating resolvers. Deployed correctly, it closes a real class of cache-poisoning attacks that redirect users to impostor servers.
+
+## Anycast: one address, many locations
+
+Anycast is a routing technique in which the same IP address is announced from many locations, and the network delivers each query to a nearby instance. DNS relies on it heavily: the thirteen root identities are served from well over a thousand sites, public resolvers such as 1.1.1.1 and 8.8.8.8 are anycast addresses answered in cities worldwide, and large authoritative providers do the same. The benefits are speed, resilience when a site fails or is attacked, and dividing flood traffic among many locations. When a provider advertises a global network, anycast is usually the mechanism behind the claim.
+
+## Common failures and how to troubleshoot them
+
+Most DNS problems follow recognizable patterns. A name that resolves for others but not for you suggests a stale cache, a filtering resolver, or local configuration; trying another resolver or network separates local from global causes. A site that works by address but not by name is almost definitionally a DNS problem, while a name that resolves but refuses connections points at the server or firewall.
+
+Record mistakes are common: a CNAME pointing at a name that no longer exists, an MX record aimed at a host without an address record, or a missing record for the bare domain while www works. Delegation mistakes are subtler: if NS records at the registrar do not match the servers hosting the zone, answers can fail intermittently, a lame delegation. Expired domains cause sudden total failure when delegation is suspended, which is why renewal automation matters.
+
+## Frequently asked questions
+
+### How long do DNS changes really take?
+
+Authoritative servers usually serve the new value within seconds. You wait for cached old answers to expire by TTL, so a one-hour TTL can look unchanged to some users for up to an hour, while sixty seconds settles almost immediately.
+
+### What is the difference between a registrar, a registry, and a DNS host?
+
+The registry operates a TLD such as com. A registrar is where you buy and renew the domain. The DNS host runs the authoritative servers for your zone and may be the registrar, your web host, or a separate provider, as declared by the NS records.
+
+### Should I use a public DNS resolver instead of my provider's?
+
+A public resolver can be faster, support encrypted DNS, and filter malicious domains, but that provider then sees your lookups. The right choice depends on whether you value speed, privacy from your access provider, or features such as malware blocking.
+
+### Why does a site work on my phone but not on my laptop?
+
+The devices probably use different resolvers or caches, or one is on a filtering network or captive portal. Comparing the answers each receives, and testing on another network, usually isolates caching, configuration, or the domain itself.
+
+### Does DNSSEC replace DNS over HTTPS?
+
+No. DoH and DoT encrypt queries between your device and the resolver for privacy. DNSSEC signs records so resolvers can prove answers are authentic. Together they protect both the conversation and the data.
+
+## Conclusion
+
+DNS succeeds because it refuses to centralize. Delegation from the root through TLDs to each domain's authoritative servers divides responsibility so owners control their own names and no single database carries the internet. Recursive resolvers act as shared agents, caching by TTL to keep lookups fast and resilient, and anycast places services close to users everywhere. The familiar frustrations of waiting and inconsistent answers are usually caching working as designed, not propagation failing. Encrypted transports guard query privacy and DNSSEC guards answer authenticity, layering protection onto the original design. Understand the hierarchy, the resolver, record types, and TTLs, and you understand the invisible first step of nearly everything the internet does.
+
+## Continue reading
+
+Explore related guides: [How the Internet Actually Works: From Click to Page](/MachineAcademy/posts/how-the-internet-actually-works/), [How Search Engines Rank Pages: Crawling, Indexing, and the Signals That Matter](/MachineAcademy/posts/how-search-engines-rank-pages/), [How APIs Work: REST, GraphQL and WebSockets Explained](/MachineAcademy/posts/how-apis-work-rest-graphql-websockets/).
+
+<ToolBox tools={['dns-lookup', 'ssl-checker', 'what-is-my-ip', 'ip-lookup', 'url-parser']} />

@@ -1,0 +1,118 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# TCP vs UDP: Reliability, Speed and When Each Wins
+
+Every message that crosses a network faces a fundamental choice: guarantee that data arrives complete and in order, even if that takes extra time, or send it as quickly as possible and accept that some may be lost? The Transmission Control Protocol (TCP) and the User Datagram Protocol (UDP) are the two classic answers. They sit at the transport layer, above IP, and together carry almost everything online, from web pages and email to video calls, games, and domain-name lookups.
+
+Neither is simply better. TCP trades latency and overhead for certainty; UDP trades certainty for simplicity and speed. Choosing well means understanding what each does, what it deliberately leaves out, and how QUIC and HTTP/3 blur the old boundary. This guide explains both from first principles and shows how to decide which fits a given application.
+
+## The transport layer: from hosts to processes
+
+The Internet Protocol, IP, moves packets between hosts. But a single machine runs many programs at once — a browser, a mail client, a game, background services — so delivering a packet to the right computer is not enough. The transport layer delivers data to the right process on that computer, and provides whatever guarantees the application needs on top of IP's best-effort service.
+
+Best-effort matters: IP does not promise that a packet will arrive, arrive only once, or arrive in order. Routers drop packets when congested, links corrupt bits, and packets may take paths with different delays. TCP builds a reliable, ordered byte stream on that unreliable foundation. UDP adds almost nothing, exposing IP's behavior nearly as-is, with addressing for processes. Everything else follows from that difference in ambition.
+
+## Ports, sockets, and multiplexing
+
+Both protocols use port numbers, 16-bit values from 0 to 65535, to identify endpoints within a host. Well-known ports serve standard services: 80 for HTTP, 443 for HTTPS, 53 for DNS, 22 for SSH. A browser connecting to a server picks a temporary ephemeral port for its side, so the server knows where to send replies.
+
+A socket combines an IP address and a port; a connection is the pair of sockets at its two ends. This enables multiplexing: thousands of conversations share one network interface because each packet's source and destination ports let the operating system sort incoming data to the correct application. TCP and UDP have separate port spaces, so TCP port 53 and UDP port 53 are different endpoints, which is why DNS can use both.
+
+<Callout title="IP finds the machine, ports find the program">
+  An IP address gets a packet to the right host, but ports get it to the right application on that host. Without port numbers, a computer could not run a browser, a game, and a mail client over the same connection at the same time.
+</Callout>
+
+## TCP: a reliable, ordered byte stream
+
+TCP presents applications with a stream of bytes, much like reading from a file: the receiver reads exactly the same bytes, in the same order, or the connection fails. TCP breaks the stream into segments, each carrying a sequence number identifying where its bytes belong. The receiver uses those numbers to reassemble data in order, detect gaps, and discard duplicates.
+
+Before data flows, TCP establishes a connection with a three-way handshake. The client sends SYN, proposing an initial sequence number. The server replies SYN-ACK, acknowledging it and proposing its own. The client answers ACK, and both sides agree on sequence numbers and parameters such as maximum segment size. The handshake costs one round trip, so setup dominates the latency of short exchanges. Closing is similarly deliberate, with FIN segments ensuring in-flight data is not silently discarded.
+
+## Acknowledgements, retransmission, and timers
+
+Reliability comes from feedback. The receiver sends acknowledgements, or ACKs, indicating the next byte it expects. If a segment is lost, later segments arrive out of order and the receiver keeps acknowledging the same expected byte. Several duplicate ACKs tell the sender a segment was lost, triggering fast retransmit. If no feedback arrives, a retransmission timer expires and the sender resends unacknowledged data.
+
+That timer adapts: TCP estimates round-trip time from samples and sets its timeout with a safety margin, neither waiting unnecessarily on fast networks nor retransmitting spuriously on slow ones. Selective acknowledgement, SACK, lets the receiver report exactly which byte ranges arrived, so only missing data is resent. Sequence numbers, ACKs, and adaptive timers thus convert IP's unreliable delivery into a dependable stream, at the cost of state, bookkeeping, and occasional waiting.
+
+## Flow control and congestion control
+
+TCP also regulates how fast it sends, for two reasons. Flow control protects the receiver: each ACK advertises a receive window, how many bytes its buffer can still accept. If the receiving application reads slowly, the window shrinks and the sender pauses rather than overrunning it. Congestion control protects the network: routers have finite queues, and if every sender transmitted at full speed, those queues would overflow.
+
+Congestion control works by probing. A new connection begins in slow start, roughly doubling its congestion window each round trip while ACKs keep arriving. When loss or rising delay signals congestion, the sender backs off, then grows gently, searching for available capacity. CUBIC, the long-standing Linux default, adjusts the window based on time since the last loss. BBR, from Google, instead models bottleneck bandwidth and minimum round-trip time and paces packets to match, aiming for high throughput with low queuing delay. The shared goal is fairness and stability on shared links.
+
+<Callout title="Slow start is not slow for long">
+  Despite the name, slow start grows the sending rate exponentially, doubling roughly every round trip. It exists so a new connection discovers available capacity quickly without dumping a huge burst into an unknown network.
+</Callout>
+
+## Head-of-line blocking: the price of order
+
+In-order delivery has a subtle cost. If one segment is lost, later segments may arrive perfectly, but TCP cannot deliver them until the missing bytes are retransmitted, because delivering out of order would break the stream abstraction. Everything behind the loss waits. This head-of-line blocking is especially painful on lossy Wi-Fi or mobile links, where one dropped packet can stall unrelated data.
+
+HTTP/2 multiplexes many requests over one TCP connection, making this visible: one lost segment could delay every stream, though the requests were independent. The fix was not abandoning reliability, but moving it into a protocol that understands independent streams. Guarantees are never free, and one designed for a single use case can hurt another.
+
+## UDP: datagrams with almost no promises
+
+UDP is deliberately minimal. It wraps an application message in a datagram with source and destination ports, a length, and a checksum, and hands it to IP. There is no handshake, connection state, sequence numbers, acknowledgements, retransmission, or congestion control. Each datagram is independent, preserves message boundaries, and may arrive out of order, twice, or not at all.
+
+That minimalism is a feature. Sending is immediate, with no setup round trip, and overhead is tiny: an 8-byte header against TCP's 20 or more. Because UDP imposes no ordering or reliability, the application implements exactly the guarantees it needs. A voice application can discard a late packet rather than wait for a retransmission too late to play; a game can send fresh position updates many times per second, each superseding the last. Responsibility TCP takes centrally, UDP pushes to the application — a burden for some, exactly the control others require.
+
+| Feature | TCP | UDP |
+| --- | --- | --- |
+| Connection setup | Three-way handshake | None |
+| Delivery guarantee | Reliable, retransmits losses | Best-effort, losses possible |
+| Ordering | In-order byte stream | Unordered datagrams |
+| Message boundaries | Not preserved | Preserved |
+| Flow and congestion control | Built in | Left to the application |
+| Header size | 20 bytes or more | 8 bytes |
+| Typical uses | Web, email, file transfer | DNS, VoIP, gaming, streaming |
+
+## Where each protocol wins in practice
+
+The web historically runs on TCP: HTTP/1.1 and HTTP/2 over TCP with TLS give documents, scripts, and API responses the reliable, ordered delivery they need, because a page with a missing chunk is useless. Email, file transfer, databases, and remote shells choose TCP for the same reason. When correctness matters more than milliseconds, TCP is the default.
+
+DNS is the classic UDP service: one small query packet, one small reply. A handshake would double or triple its latency, so DNS sends a datagram and retries if no answer arrives; larger responses and zone transfers fall back to TCP. Voice and video calls favor UDP-based media, often with the Real-time Transport Protocol on top, because a packet arriving half a second late is worse than useless — concealing a brief gap beats stalling the call. Games send frequent state updates over UDP, adding lightweight reliability only for events that must not be lost. Live streaming tolerates imperfection for low delay, while on-demand streaming, which can buffer ahead, usually uses TCP-based HTTPS.
+
+## QUIC and HTTP/3: reliability rebuilt over UDP
+
+The most important recent development is QUIC, the transport beneath HTTP/3, standardized by the IETF in 2021. QUIC runs over UDP but provides reliability, encryption, and congestion control itself, in user space rather than the kernel. Why rebuild TCP's features over UDP? UDP passes through networks, firewalls, and NAT devices that would block a brand-new transport protocol, and application-level implementation evolves faster than kernel updates worldwide.
+
+QUIC also fixes head-of-line blocking: it multiplexes independent streams in one connection, and a lost packet stalls only its own stream. Its handshake combines transport and TLS 1.3 setup, so new connections often send data after one round trip and resumed ones immediately. Connection identifiers let sessions survive switching from Wi-Fi to mobile data. QUIC shows the old question was never simply reliability versus speed, but where reliability lives and how finely it is applied.
+
+## Choosing between TCP and UDP
+
+Start with the cost of loss and delay. If every byte must arrive in order, choose TCP, or QUIC where available, rather than reinventing retransmission. If data is time-sensitive, self-superseding, or small and request-response shaped, UDP is attractive — provided you handle loss, duplication, and reordering yourself and add congestion control so your traffic behaves fairly. Uncontrolled UDP can harm other users and may be rate-limited, so the freedom comes with obligations.
+
+Consider the environment too: some networks restrict UDP, and debugging a custom reliability layer is real work with subtle failure modes. Many systems combine both, using UDP for the fast path with TCP fallback, or separate channels for state updates and critical events. The right answer is an engineering trade-off between certainty, latency, complexity, and control.
+
+## Frequently asked questions
+
+### Is UDP always faster than TCP?
+
+Not exactly. UDP has lower overhead and no setup or retransmission delays, so it usually has lower latency. But raw throughput can be similar, and a well-tuned TCP connection with congestion control often moves bulk data more efficiently than naive UDP. UDP wins on timeliness, not automatically on speed.
+
+### Why does DNS use UDP but sometimes switch to TCP?
+
+Most DNS queries and answers fit in a single small datagram, so UDP avoids handshake latency. When a response is too large for one datagram, the server signals truncation and the client retries over TCP. Zone transfers between DNS servers also use TCP because they move larger, must-not-lose data.
+
+### What happens when a TCP packet is lost?
+
+The receiver keeps acknowledging the last byte received in order, producing duplicate ACKs. The sender detects the loss, retransmits the missing segment, and reduces its congestion window. Data that arrived after the gap is buffered until the retransmission fills it, which is head-of-line blocking.
+
+### Can an application add reliability on top of UDP?
+
+Yes, and many do. Games, media systems, and QUIC all implement acknowledgements, retransmission, and ordering selectively over UDP. The advantage is choosing exactly which messages need guarantees; the cost is designing and testing that machinery correctly, including congestion control.
+
+### Does HTTP/3 still use TCP?
+
+No. HTTP/3 runs over QUIC, which runs over UDP. QUIC provides its own reliability, encryption, and congestion control, with independent streams that avoid TCP's head-of-line blocking. Browsers fall back to HTTP/2 over TCP when UDP or QUIC is unavailable on a network.
+
+## Conclusion
+
+TCP and UDP embody two philosophies of networking. TCP promises a complete, ordered stream and pays for it with handshakes, acknowledgements, retransmissions, and occasional stalls. UDP promises almost nothing and pays for its speed by pushing responsibility onto the application. The web, email, and file transfer chose certainty; DNS, voice, gaming, and live media chose timeliness. QUIC and HTTP/3 now combine the two, building tailored reliability over UDP to escape head-of-line blocking and slow setup. Understanding the trade-off, rather than memorizing a rule, is what lets you pick the right transport for the next system you build.
+
+## Continue reading
+
+Explore related guides: [How the Internet Actually Works: From Click to Page](/MachineAcademy/posts/how-the-internet-actually-works/), [How APIs Work: REST, GraphQL and WebSockets Explained](/MachineAcademy/posts/how-apis-work-rest-graphql-websockets/), [Operating Systems Explained: Processes, Memory and Scheduling](/MachineAcademy/posts/operating-systems-explained-processes-memory/).
+
+<ToolBox tools={['dns-lookup', 'website-status-checker', 'data-size-converter', 'json-formatter', 'url-parser']} />
