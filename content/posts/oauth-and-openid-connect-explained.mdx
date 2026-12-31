@@ -1,0 +1,93 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# OAuth and OpenID Connect Explained: Tokens, Flows and Identity
+
+Almost every modern application eventually needs to answer two different questions: who is this user, and what is this application allowed to do on their behalf? The "Sign in with Google" button, the calendar app that reads your email, the fitness tracker that posts to your social feed, and the API key in your developer dashboard all rest on the same pair of standards. OAuth 2.0 is the framework for delegated authorization, letting an application access resources without ever seeing your password. OpenID Connect, built directly on top of OAuth, adds the missing identity layer, letting an application verify who you are. Confusing the two is one of the most common and most consequential mistakes in web security, because using an authorization protocol as if it were an authentication protocol has produced real-world account takeover bugs.
+
+This guide explains the problem OAuth was designed to solve, the four roles every flow involves, the grant types and when each one applies, what access tokens, refresh tokens, and ID tokens actually contain, how JSON Web Tokens work and where they bite, and the security practices, from PKCE to token revocation, that separate a correct implementation from a vulnerable one.
+
+## The problem: delegation without passwords
+
+Before OAuth, delegation meant sharing credentials. If a photo-printing service wanted your pictures from a storage provider, you gave it your username and password, granting it total, permanent, unrevocable access to your entire account, and trusting it to store that password safely. Revoking access meant changing your password everywhere. The service could do anything you could do, including actions you never intended, and if it was breached, your credentials leaked with it.
+
+OAuth, first standardized in its 2.0 form as RFC 6749 in 2012, replaces credential sharing with scoped, time-limited tokens. You authenticate directly with the provider that holds your data, approve a specific set of permissions, called scopes, and the requesting application receives a token that represents exactly that approval: read these photos, for the next hour, and nothing else. You can revoke the token at any time without touching your password, and the application never learns your credentials at all. The current best-practice consolidation, OAuth 2.1, folds in a decade of security lessons, and it is the version new implementations should follow.
+
+## The four roles
+
+Every OAuth interaction involves four parties. The resource owner is the user who owns the data and grants access. The client is the application requesting access, which may be a web server, a mobile app, a single-page application, or a command-line tool. The authorization server is the trusted service that authenticates the user, records their consent, and issues tokens; in OpenID Connect deployments it is often called the identity provider. The resource server hosts the protected API and accepts tokens as proof of authorization. In many real systems the authorization server and resource server belong to the same company, but the protocol deliberately keeps them conceptually separate, so a single identity provider can protect many independent APIs.
+
+Clients are further divided by whether they can keep a secret. A confidential client, typically a server-side web application, can store a client secret safely. A public client, such as a mobile app or browser-based single-page app, cannot, because anything shipped to the user's device can be extracted. Much of modern OAuth security exists precisely because public clients are now the norm.
+
+<Callout title="Authorization is not authentication">
+  OAuth answers "what may this app do?" It does not, by itself, answer "who is this user?" Treating an access token as proof of identity is a classic vulnerability. OpenID Connect exists to answer the identity question properly.
+</Callout>
+
+## The flows: how tokens are obtained
+
+OAuth defines several grant types, or flows, for different situations. The authorization code flow is the workhorse for user-facing applications. The client redirects the user's browser to the authorization server with its client identifier, a redirect URI, requested scopes, and a random state value. The user logs in and consents, and the authorization server redirects back with a short-lived authorization code. The client then exchanges that code directly with the authorization server, server to server, for tokens. Because tokens never pass through the browser's address bar, and the code is single-use and expires within minutes, this flow resists interception far better than its predecessors.
+
+PKCE, pronounced "pixy," proof key for code exchange, hardens this flow for public clients and is now recommended for every client. Before redirecting, the client generates a random code verifier, sends only its SHA-256 hash as the code challenge, and later presents the original verifier when exchanging the code. An attacker who intercepts the code cannot redeem it without the verifier, which never left the legitimate client. The older implicit flow, which returned tokens directly in the redirect URL fragment, is deprecated and should not be used, because tokens in URLs leak through browser history, logs, and referrer headers.
+
+Three other grants cover non-interactive cases. The client credentials grant lets a service authenticate as itself, with no user involved, for machine-to-machine API calls. The device authorization grant serves televisions and command-line tools: the device displays a short code, the user approves it on a phone or computer, and the device polls until tokens are issued. The resource owner password credentials grant, in which the client collects the user's password directly, survives only for legacy first-party scenarios and is removed in OAuth 2.1, because it reintroduces exactly the credential sharing OAuth was built to eliminate.
+
+## Tokens: access, refresh and ID
+
+A successful flow typically yields up to three distinct tokens, and keeping them straight is essential. The access token is the credential presented to resource servers, usually as a bearer token in the Authorization header. Whoever bears it can use it, which is why it must travel only over HTTPS, be stored carefully, and expire quickly, commonly within five to sixty minutes. It carries scopes that limit what it may do, and the resource server validates it on every request.
+
+The refresh token is a longer-lived credential used solely to obtain new access tokens without bothering the user. Because it is powerful and durable, it demands the strongest protection: storage in secure, http-only cookies or platform keystores, rotation on every use so that a stolen token's reuse is detectable, and revocation when a user signs out or changes their password. Modern guidance requires refresh token rotation or sender-constraining for public clients, precisely because a leaked refresh token otherwise grants silent, persistent access.
+
+The ID token belongs to OpenID Connect. It is a signed JSON Web Token that asserts who authenticated, when, and how, and it is meant for the client application, never for calling APIs. Alongside it, OpenID Connect standardizes a userinfo endpoint for profile claims such as name and email, discovery documents that let clients configure themselves automatically, and session management for single sign-on and sign-out across applications. When you click "Sign in with" a provider, you are almost always running OpenID Connect for identity, possibly with OAuth scopes attached for API access in the same round trip.
+
+| Token | Purpose | Presented to | Typical lifetime |
+| --- | --- | --- | --- |
+| Authorization code | One-time exchange voucher | Authorization server | Under 10 minutes, single use |
+| Access token | Call protected APIs | Resource server | 5 to 60 minutes |
+| Refresh token | Obtain new access tokens | Authorization server | Hours to months, rotated |
+| ID token | Prove who signed in | Client application only | Minutes, verified once |
+
+## Inside a JWT
+
+Many access tokens and all ID tokens are JSON Web Tokens, defined in RFC 7519. A JWT is three Base64URL-encoded segments joined by dots: a header naming the signing algorithm, a payload of claims such as issuer, subject, audience, expiry, and scopes, and a signature computed over the first two segments. Anyone can decode and read the payload, so a JWT provides integrity and authenticity, not confidentiality; never place secrets inside one. Validation means checking the signature against the issuer's published keys, confirming the issuer and audience match expectations, and verifying the expiry, every time, without exception.
+
+JWTs are attractive because resource servers can validate them locally, without a network call to the authorization server, which scales beautifully. The trade-off is revocation: a self-contained token remains valid until it expires, even if the user logs out or an administrator intervenes, so lifetimes must stay short and sensitive operations may still warrant a revocation check. The alternative, opaque reference tokens, are random strings that the resource server validates by asking the authorization server, trading a network round trip for instant revocation and no information leakage. Historical JWT vulnerabilities, accepting the "none" algorithm, confusing HMAC and RSA keys, or trusting attacker-supplied key locations, all stem from skipping strict validation, and mature libraries now guard against them by default.
+
+<Callout title="Bearer tokens are cash">
+  A bearer access token works for whoever presents it, like cash rather than a named check. Short lifetimes, HTTPS everywhere, careful storage, and refresh token rotation are how you limit the damage when one is stolen.
+</Callout>
+
+## Security practices that matter
+
+Correct OAuth is mostly a list of small, non-negotiable checks. Redirect URIs must be matched exactly against pre-registered values, because an open redirect at the authorization server turns the whole flow into a token delivery service for attackers. The state parameter, or its OpenID Connect cousin the nonce, must be random and verified, defeating cross-site request forgery against the login flow. PKCE should be required for all authorization code flows. Scopes should follow least privilege, requesting read access rather than write, and specific resources rather than everything. Tokens belong in http-only, secure, same-site cookies for web applications, or in operating-system keystores on mobile, never in local storage where any cross-site scripting flaw can exfiltrate them. Authorization servers should support revocation, publish their signing keys for rotation, and monitor for refresh token reuse, which is a strong signal of theft. Finally, developers should use certified libraries and established identity providers rather than implementing the protocol by hand; the specifications are precise, the attack surface is subtle, and the cost of a small mistake is account takeover at scale.
+
+## Frequently asked questions
+
+### What is the difference between OAuth and OpenID Connect?
+
+OAuth 2.0 is an authorization framework: it lets an application obtain scoped access to APIs on a user's behalf. OpenID Connect is an identity layer on top of OAuth that adds the ID token, userinfo endpoint, and discovery, so applications can reliably verify who signed in.
+
+### Why is the implicit flow deprecated?
+
+It delivered access tokens directly in the browser redirect URL, where they could leak through history, logs, and referrer headers, and it offered no way to confirm the client redeeming them. The authorization code flow with PKCE is safer for every client type, including single-page apps.
+
+### What does PKCE protect against?
+
+PKCE binds an authorization code to the client instance that requested it. An attacker who intercepts the code through a malicious app or a compromised redirect cannot exchange it for tokens without the secret code verifier, which never left the legitimate client.
+
+### Should access tokens be JWTs or opaque strings?
+
+JWTs validate locally and scale well but cannot be revoked before expiry, so keep them short-lived. Opaque tokens require a validation call to the authorization server but support instant revocation. Many systems use short-lived JWT access tokens with rotating refresh tokens as the balanced default.
+
+### Where should a web app store tokens?
+
+Prefer http-only, secure, same-site cookies set by a backend, which keeps tokens away from JavaScript and cross-site scripting attacks. Avoid local storage. For mobile apps, use the platform's secure keystore, and always rotate refresh tokens.
+
+## Conclusion
+
+OAuth replaced password sharing with scoped, revocable, expiring tokens, and OpenID Connect completed the picture by turning that machinery into a trustworthy answer to the question of who is signing in. The authorization code flow with PKCE is the default path for user-facing applications, client credentials serve machines, and the device flow serves screens without keyboards. Access tokens call APIs, refresh tokens renew them under strict rotation, and ID tokens prove identity to the client and nothing more. Implementations that enforce exact redirect matching, verify state and signatures, minimize scopes, and store tokens out of JavaScript's reach get the full benefit of the standards; those that improvise tend to rediscover, the hard way, why each rule exists.
+
+## Continue reading
+
+Explore related guides: [How APIs Work: REST, GraphQL and WebSockets](/MachineAcademy/posts/how-apis-work-rest-graphql-websockets/), [How Encryption Works: Symmetric and Asymmetric](/MachineAcademy/posts/how-encryption-works-symmetric-asymmetric/), [How Passwords Are Stored: Hashing, Salting and bcrypt Explained](/MachineAcademy/posts/how-passwords-are-stored-hashing-salting-bcrypt/).
+
+<ToolBox tools={['jwt-decoder', 'url-parser', 'base64-encoder', 'json-formatter', 'url-encoder']} />

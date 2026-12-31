@@ -1,0 +1,102 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# Git Internals: How Version Control Works Under the Hood
+
+Most developers use Git every day without knowing what it actually stores. They commit, branch, merge, and push, and when something goes wrong they search for a command to undo it. Yet Git is not magic, and it is not especially complicated underneath. It is a content-addressable database of immutable objects, a small set of references that point into a directed acyclic graph of commits, and a staging area that separates what you are working on from what you are about to record. Once you see those three ideas clearly, almost every confusing Git behavior becomes predictable: why branches are cheap, why history can be rewritten, why a detached HEAD is not dangerous, and why Git can work fully offline while older version control systems could not.
+
+This guide explains Git from the inside out. It covers the object model of blobs, trees, commits, and tags, how hashing gives every object its identity, what references and HEAD really are, how the index and working tree fit together, how merging and rebasing differ at the graph level, and how Git stores and transfers data efficiently with packfiles. You do not need to memorize plumbing commands to benefit; you need the mental model that makes the porcelain commands obvious.
+
+## A short history and a design decision
+
+Git was created by Linus Torvalds in 2005 to manage development of the Linux kernel after the project lost access to the proprietary system it had been using. The design goals were speed, a simple data model, strong support for non-linear development with thousands of parallel branches, full distribution so every clone is a complete repository, and integrity guarantees strong enough for a kernel that runs much of the world. Those goals explain nearly everything about Git's shape. Because every clone contains the full history, operations such as committing, branching, viewing logs, and diffing old versions need no network. Because integrity mattered, objects are named by a cryptographic hash of their contents, so corruption or tampering changes the name and is detected immediately.
+
+Earlier centralized systems such as CVS and Subversion stored history as a sequence of file versions on a server, and branching meant copying directories. Git inverted that model. History is a graph of snapshots, branching is a movable label, and the server, if one exists at all, is just another repository that exchanges objects.
+
+<Callout title="Git is a database first">
+  The most useful mental shift is to stop thinking of Git as a tool that tracks file changes and start thinking of it as a database that stores snapshots addressed by hash, with references naming points in that database. Commands then become ways of adding objects and moving references.
+</Callout>
+
+## The object model: blobs, trees, commits, tags
+
+Everything Git stores permanently is one of four object types, kept in the .git/objects directory. A blob stores the raw contents of a file, with no filename and no metadata. If two files in different folders have identical contents, they share one blob. A tree stores a directory listing: names, modes, and the hashes of blobs and subtrees, which is how filenames and folder structure are represented. A commit points to one root tree, representing the full snapshot of the project at that moment, and records parent commits, author and committer identities with timestamps, and a message. An annotated tag is an object that points to a commit and carries its own message and tagger, used for releases.
+
+This snapshot model surprises people who expect Git to store diffs. Conceptually, each commit is a complete picture of the project, not a patch against its parent. In practice Git deduplicates aggressively: unchanged files keep the same blob hash across commits, unchanged directories keep the same tree hash, and later compression in packfiles stores similar objects as deltas. The snapshot view is what makes checking out any historical version fast and exact, and what makes diffs a computation performed on demand between two trees rather than data stored in advance.
+
+Each object is named by the SHA-1 hash, historically, of a header plus its contents; newer repositories can use SHA-256. The hash is the identity. Change one byte in a file and the blob hash changes, which changes the tree that references it, which changes the commit that references the tree, which changes every descendant commit that names it as a parent. That chain is why history is tamper-evident and why rewriting an old commit necessarily creates new commits all the way to the present.
+
+## References, branches, and HEAD
+
+Objects are immutable and nameless apart from their hashes, so Git needs human-usable names that can move. Those are references, stored under .git/refs. A branch is simply a reference to a commit, a small file containing a forty-character hash. Creating a branch writes one tiny file, which is why branching is effectively free and why Git encourages a branch per feature, fix, or experiment. A lightweight tag is the same kind of reference, expected not to move.
+
+HEAD is a special reference that usually points to the current branch, a symbolic reference, so committing advances that branch. When you check out a specific commit or tag directly, HEAD points straight at a commit instead; this is the detached HEAD state. It is not an error and nothing is lost, but new commits made there are not reachable from any branch, so they can become hard to find once you switch away unless you create a branch to keep them. The reflog is Git's safety net here: a local log of where HEAD and each branch have pointed over time, retained for a limited period, which makes recovering apparently lost commits usually a matter of finding their hash and branching from it.
+
+| Concept | What it really is | Why it matters |
+| --- | --- | --- |
+| Blob | File contents addressed by hash, no name | Identical files are stored once |
+| Tree | Directory listing of names and hashes | Filenames live here, not in blobs |
+| Commit | Pointer to a root tree plus parents and message | A full snapshot, not a diff |
+| Branch | A movable reference to one commit | Branching and switching are cheap |
+| HEAD | Symbolic reference to current branch, or a commit | Explains detached HEAD |
+| Index | The staged snapshot being prepared | Lets you commit part of your changes |
+| Packfile | Compressed bundle of objects with deltas | Efficient storage and transfer |
+
+## The working tree, the index, and three states of a file
+
+A file in a Git project exists in up to three places. The working tree is the ordinary files you edit. The index, also called the staging area, is a binary file listing the snapshot that will become the next commit. The repository holds committed snapshots. Staging copies file contents into a blob and records it in the index; committing turns the index into trees and a commit object and advances the current branch. This separation is one of Git's most powerful ideas, because it lets you shape a commit deliberately: stage the finished part of a change, leave experimental edits unstaged, and even stage individual hunks of a file interactively so each commit tells one coherent story.
+
+It also explains common confusion. Editing a file after staging it means the working tree and index differ, so status reports the file as both staged and unstaged. Removing a file from the index while keeping it on disk is how you stop tracking something without deleting it.
+
+<Callout title="Staging is composing, not just saving">
+  Treat the index as the draft of your next commit. Reviewing the staged diff before committing, and splitting unrelated changes into separate commits, produces history that reviewers can read and that bisection can search.
+</Callout>
+
+## The commit graph, merging, and rebasing
+
+Because each commit names its parents, history forms a directed acyclic graph. A normal commit has one parent, the first commit has none, and a merge commit has two or more. Branching diverges the graph; merging rejoins it. When you merge, Git finds the best common ancestor of the two branch tips, the merge base, and performs a three-way merge: changes made on each side since the base are combined, and where both sides changed the same region incompatibly, Git stops and marks a conflict for a human to resolve. If one branch tip is already an ancestor of the other, the merge is a fast-forward, simply moving the reference, with no new commit needed.
+
+Rebasing takes the opposite approach to integration. Instead of joining histories with a merge commit, it replays your commits, one by one, onto a new base, creating fresh commit objects with the same messages and changes but new parents and therefore new hashes. The result is a linear history that many teams find easier to read, at the cost of rewriting commits that others may already have based work on. The widely followed rule follows directly from the object model: never rebase commits that have been pushed and shared, because your rewritten copies and their originals will both exist and will collide on the next merge. Merge preserves what actually happened; rebase presents a cleaned-up story. Mature teams choose deliberately, often rebasing private feature branches and merging to integrate them.
+
+Cherry-picking, reverting, and resetting are also graph operations. Cherry-pick applies the change introduced by one commit as a new commit elsewhere. Revert creates a new commit that undoes an earlier one, safe for shared history because nothing is rewritten. Reset moves the current branch reference backward, optionally updating the index and working tree, which is powerful locally and destructive if the abandoned commits were shared. Understanding that these differ in whether they add objects, move references, or both removes most of the fear around them.
+
+## How Git stores and moves data efficiently
+
+Loose objects are stored one per file, zlib-compressed, which is simple but wasteful for large histories. Periodically, and whenever you push or fetch, Git packs objects into packfiles. Within a pack, similar objects are stored as deltas against a base object, chosen by heuristics that favor objects of the same type and similar names, and an index file allows random access by hash. This is where the diff-like storage people imagine actually happens, as an optimization below the snapshot model rather than as the model itself. Delta compression is why a repository with years of history can be far smaller than the sum of its snapshots.
+
+Synchronization uses the same object logic. When you fetch, Git negotiates with the remote to determine which objects you already have, typically by exchanging commit hashes, and the remote builds a pack containing only the missing objects. Push performs the mirror operation and then updates remote references, refusing by default if the update is not a fast-forward, because that would abandon commits the remote already has. Large files are the known weakness of this design, since every version of a big binary is a distinct blob in every clone; Git Large File Storage addresses it by storing pointers in the repository and the actual bytes elsewhere.
+
+## Everyday commands through the internals lens
+
+Seen through this model, daily commands become transparent. Status compares the working tree, the index, and HEAD. Diff shows differences between any two of those states, or between any two commits, by comparing trees and blobs. Log walks the commit graph from a reference, following parents. Blame annotates lines by walking history to find which commit last touched them, and bisect binary-searches the graph using a test to find the commit that introduced a bug, which is only practical because any commit can be checked out exactly.
+
+## Frequently asked questions
+
+### Does Git store diffs or full snapshots?
+
+Conceptually it stores full snapshots: each commit points to a tree describing the whole project. Deduplication through hashing means unchanged files and directories are shared, and packfiles later store similar objects as deltas, so the physical storage is efficient even though the model is snapshots.
+
+### Why is creating a branch in Git so fast?
+
+A branch is only a reference, a small file containing a commit hash. Creating one copies no files and no history, and switching branches mainly updates the working tree and index to match the target commit's snapshot.
+
+### What happens in a detached HEAD state?
+
+HEAD points directly at a commit instead of at a branch. You can inspect and even commit safely, but those commits are not on any branch, so create a branch before switching away if you want to keep them. The reflog can usually recover them for a while if you forget.
+
+### When should I merge and when should I rebase?
+
+Rebase private, unshared work to keep a clean linear story, and merge to integrate shared branches while preserving true history. Never rebase commits others have already pulled, because rewriting them creates duplicate, conflicting versions of the same changes.
+
+### Why does Git work offline while older systems did not?
+
+Every clone contains the complete object database and history, not just a checkout of the latest files. Committing, branching, logging, diffing, and merging are local operations; the network is needed only to exchange objects with other repositories.
+
+## Conclusion
+
+Git's apparent complexity dissolves into a few durable ideas. Content is stored as immutable blobs, trees, commits, and tags, each named by the hash of its contents, forming a tamper-evident graph of snapshots. Branches and tags are movable references into that graph, HEAD names where you are, and the index lets you compose the next snapshot deliberately. Merging joins histories with a three-way merge from a common ancestor, rebasing replays commits onto a new base, and packfiles make storage and transfer efficient through delta compression. With that model in mind, commands stop being incantations to memorize and become predictable operations on a database you understand, which is the difference between using Git and being at its mercy when history gets complicated.
+
+## Continue reading
+
+Explore related guides: [Git and GitHub: The Complete Guide for Beginners](/MachineAcademy/posts/git-and-github-complete-guide-for-beginners/), [Data Structures Every Developer Should Master](/MachineAcademy/posts/data-structures-every-developer-should-master/), [How Blockchain Works, Explained](/MachineAcademy/posts/how-blockchain-works-explained/).
+
+<ToolBox tools={['text-diff', 'slug-generator', 'json-formatter', 'find-and-replace', 'word-counter']} />

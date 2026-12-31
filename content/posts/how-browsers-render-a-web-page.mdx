@@ -1,0 +1,99 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Browsers Render a Web Page: From HTML Bytes to Painted Pixels
+
+When you type an address and press Enter, a blank tab becomes a designed, interactive page in well under a second. Behind that apparent simplicity, the browser performs one of the most intricate pipelines in everyday computing. It resolves a name, opens an encrypted connection, downloads bytes, parses three different languages, builds several tree structures, calculates the geometry of every element, paints text and images into layers, and hands those layers to the graphics processor for display — all while remaining ready to respond to your clicks, scrolls, and keystrokes. Understanding this rendering pipeline explains why some pages feel instant and others stutter, why a single line of CSS can delay everything, and why modern web performance advice sounds the way it does.
+
+This guide follows a page from the first network request to the final painted pixel. It explains parsing, the Document Object Model, style calculation, layout, paint, and compositing, and then shows how JavaScript, fonts, and images interact with each stage. Whether you build websites professionally or simply want to know what your browser is doing, the mental model here will make the modern web far less mysterious.
+
+## Step one: navigation, DNS, and the connection
+
+Rendering begins before any HTML arrives. The browser first interprets what you typed: a search term goes to a search engine, while a URL starts a navigation. For a URL, the browser extracts the hostname and must translate it into an IP address through the Domain Name System. It checks its own cache, then the operating system cache, and only then queries a resolver, which may walk the DNS hierarchy on the browser's behalf. Modern browsers also support DNS over HTTPS, which encrypts those lookups so that observers on the local network cannot see which sites you are visiting.
+
+With an address in hand, the browser opens a TCP connection, usually with a three-way handshake, and then negotiates TLS encryption, verifying the server's certificate and agreeing on keys. HTTP/2 and HTTP/3 reduce the cost of these steps: HTTP/2 multiplexes many requests over one connection, while HTTP/3 runs over QUIC and UDP to cut handshake round trips and avoid head-of-line blocking. The server then responds with HTML, often compressed, and the browser begins streaming it into the parser as bytes arrive rather than waiting for the complete document. This streaming behaviour is the first hint of a recurring theme: the browser pipelines everything, starting each stage as early as it safely can.
+
+## Parsing HTML and building the DOM
+
+The HTML parser converts a stream of bytes into characters using the declared character encoding, tokenizes those characters into tags, attributes, and text, and builds the Document Object Model, or DOM: a tree of nodes mirroring the document's structure. The root html element contains head and body; body contains headings, paragraphs, links, and containers, each with children of its own. HTML parsing is famously forgiving. Browsers follow a detailed specification for recovering from malformed markup, automatically closing unclosed tags, moving elements that appear in impossible places, and generally producing a sensible tree from imperfect input. That tolerance is a deliberate design decision dating to the early web, and it is why a page with a missing closing tag still displays instead of showing an error.
+
+Parsing is incremental and interruptible. As the parser encounters references to stylesheets, scripts, and images, it triggers fetches for those resources. A preload scanner runs ahead of the main parser, scanning the raw markup for URLs so downloads can start in parallel even while parsing is paused. Scripts are the great exception: a classic script element without special attributes blocks parsing entirely, because the script might use document.write or inspect the partially built DOM, so the browser must execute it before continuing. The defer and async attributes exist precisely to relax that rule, letting scripts download in parallel and execute after parsing or as soon as they arrive.
+
+<Callout title="The DOM is not the HTML">
+  The DOM is a live, in-memory tree built from the HTML, and JavaScript can change it freely. View Source shows the original bytes the server sent; the Elements panel in developer tools shows the current DOM, which may look quite different after scripts have run.
+</Callout>
+
+## Parsing CSS and building the CSSOM
+
+While the DOM describes structure, the CSS Object Model, or CSSOM, describes presentation. The browser parses stylesheets — external files, style elements, and inline styles — into rules that pair selectors with declarations. It then performs style calculation: for every DOM node, it determines the final value of every CSS property by matching selectors, resolving the cascade of specificity and origin, applying inheritance from parent elements, and falling back to initial values. A single element might receive its color from a class rule, its font size from a parent, its margin from a browser default stylesheet, and its display type from a media query that depends on the viewport width.
+
+Style calculation is more expensive than it first appears. Selectors are matched right to left, starting from the element and walking up its ancestors, and a page with thousands of elements and thousands of rules requires careful indexing and caching inside the browser engine. CSS is also render-blocking by design: the browser generally will not paint meaningful content until the CSSOM is ready, because painting unstyled content and then restyling it would produce a jarring flash and waste work. This is why performance guides insist on small, early stylesheets and warn against importing CSS from inside other CSS files, which serializes downloads that could have happened in parallel.
+
+## The render tree, layout, and geometry
+
+With DOM and CSSOM ready, the browser combines them into a render tree, sometimes described through layout objects or boxes. Only elements that will be visible participate: an element with display none and its children are excluded, while pseudo-elements generated by CSS, which exist in neither the HTML nor the DOM, are included. The render tree is essentially a list of boxes, each corresponding to something that occupies space on screen.
+
+Layout, also called reflow, computes the exact size and position of every box. This is a constraint-solving exercise governed by the CSS layout algorithms: block layout stacks boxes vertically, flexbox distributes space along an axis, grid places items into tracks, floats wrap text, and absolutely positioned elements anchor to their containing blocks. Text layout adds its own complexity, shaping characters into glyphs, breaking lines at appropriate points, and handling right-to-left scripts and complex writing systems. Layout is usually performed for the whole document or large subtrees, because changing one element's width can cascade into siblings, parents, and descendants. That global character is why reading geometry from JavaScript right after changing styles can force a synchronous layout and stall a page.
+
+## Paint, layers, and compositing
+
+Once geometry is known, the browser paints. Paint converts boxes into drawing instructions: backgrounds, borders, text glyphs, images, shadows, and gradients, recorded in a specific stacking order so that later elements correctly cover earlier ones. In modern browsers, painting often produces display lists rather than final pixels, and content is divided into layers — composited layers for elements that move, fade, or overlap in ways the graphics processor can accelerate.
+
+Compositing is the final assembly. The compositor takes the painted layers, applies transforms and opacity, tiles large layers so that only visible portions need rasterizing, and sends the result to the GPU, which blends everything into the frame you see. Rasterization, the conversion of drawing instructions into actual pixels, may happen on the GPU or on background CPU threads. The great advantage of this architecture is that scrolling and many animations can be handled by the compositor alone, moving already-painted layers without redoing layout or paint on the main thread. When a page scrolls smoothly even while JavaScript is busy, compositing is the reason; when scrolling stutters, usually something has forced the main thread back into the path.
+
+| Stage | Input | Output | What can block or slow it |
+| --- | --- | --- | --- |
+| Navigation and fetch | URL, DNS, TCP/TLS | HTML bytes streaming in | Slow DNS, many round trips, uncompressed responses |
+| HTML parsing | HTML bytes | DOM tree | Classic scripts without async or defer |
+| CSS parsing and style | Stylesheets, DOM | CSSOM and computed styles | Large stylesheets, chained imports, complex selectors |
+| Layout | Render tree, viewport | Size and position of every box | Huge DOMs, forced synchronous layout in JavaScript |
+| Paint | Layout boxes | Drawing instructions and layers | Expensive shadows, gradients, and large repaint areas |
+| Compositing | Painted layers | Final frame on screen | Too many layers, oversized images, GPU memory pressure |
+
+## JavaScript and the critical rendering path
+
+The sequence from HTML to first paint is called the critical rendering path, and optimizing it is the heart of web performance. JavaScript sits awkwardly across this path. It can read and mutate the DOM and CSSOM, so the browser must pause parsing to run classic scripts, and scripts that query layout values can force the browser to flush pending style and layout work immediately. Long tasks on the main thread delay everything else: input handling, animation frames, and the browser's ability to paint at sixty frames per second, which allows roughly sixteen milliseconds per frame.
+
+Modern practice works with these constraints rather than against them. Critical CSS for above-the-fold content is inlined so the first paint does not wait for a stylesheet download. Non-essential scripts are deferred, code-split, and loaded lazily. Images declare their dimensions so the browser can reserve space and avoid layout shifts when they load. Fonts use font-display strategies to decide whether text appears immediately in a fallback face or waits briefly for the real one. Each technique maps directly onto a pipeline stage: shorten the path, unblock the parser, reserve geometry, and keep the main thread free.
+
+<Callout title="Why layout shifts happen">
+  A layout shift occurs when content moves after it has already painted, usually because an image, advertisement, or web font loaded late and changed the geometry. Declaring image dimensions and reserving space for late-loading content prevents most shifts.
+</Callout>
+
+## Updates after the first paint
+
+Rendering does not end at the first frame. Every interaction, animation, and script mutation can trigger some or all of the pipeline again. The browser is smart about the scope of work: changing an element's color requires repaint but not layout; changing its width requires layout, paint, and compositing; changing only a transform or opacity can often be handled purely by the compositor, which is why animating transform and opacity is the standard advice for smooth motion. The browser batches changes and processes them once per frame, aligned with the display's refresh through requestAnimationFrame, so developers can schedule visual updates at the moment they will be seen.
+
+Understanding these update costs turns vague performance intuition into concrete decisions. Batch DOM reads and writes instead of alternating them, so layout is computed once rather than repeatedly. Keep the DOM reasonably small, because style, layout, and paint all scale with node count. Use CSS containment to tell the browser that a subtree's layout and paint are independent, letting it skip work elsewhere. Prefer compositor-friendly animations. None of these rules are arbitrary fashion; each one follows directly from how the pipeline is built.
+
+## Frequently asked questions
+
+### What is the difference between the DOM and the CSSOM?
+
+The DOM is a tree of the document's structure and content, built from HTML. The CSSOM is a tree of style rules built from CSS. The browser combines them during style calculation to determine how each element should look, and only then can it build the render tree and lay out the page.
+
+### Why do stylesheets block rendering but images do not?
+
+Painting before styles arrive would show unstyled content that then jumps into place, so browsers wait for CSS before first paint. Images, by contrast, can fill reserved boxes whenever they load without changing the document's structure, especially when their dimensions are declared in the markup.
+
+### What does the defer attribute do to a script?
+
+A deferred script downloads in parallel with parsing and executes after the document has been parsed, in order with other deferred scripts, before the DOMContentLoaded event. This removes the parser-blocking behaviour of classic scripts while preserving execution order, which most scripts need.
+
+### Why is animating transform smoother than animating width?
+
+Changing width forces layout and paint on the main thread for every frame. A transform can be applied by the compositor to an already-painted layer, often on the GPU, without redoing layout or paint, so the animation stays smooth even when the main thread is busy.
+
+### How many frames per second do browsers aim for?
+
+Most displays refresh sixty times per second, giving the browser about sixteen milliseconds to run JavaScript, calculate styles, lay out, paint, and composite each frame. Higher-refresh displays raise that target further, which makes keeping the main thread free even more important.
+
+## Conclusion
+
+A web page is not delivered; it is manufactured, on your device, by a pipeline of parsing, style calculation, layout, paint, and compositing. The DOM captures structure, the CSSOM captures presentation, layout solves geometry, paint records drawing, and the compositor assembles layers into frames at display speed. JavaScript, fonts, and images each interact with specific stages, and nearly every performance best practice — deferring scripts, inlining critical CSS, reserving image space, animating transforms — is a direct consequence of that architecture. Once you see the pipeline clearly, a browser stops being a black box and becomes what it really is: one of the most sophisticated pieces of software you use every day, rebuilding a living document from raw bytes dozens of times per second.
+
+## Continue reading
+
+Explore related guides: [How the Internet Actually Works: From Click to Page](/MachineAcademy/posts/how-the-internet-actually-works/), [How Compilers Turn Code into Programs](/MachineAcademy/posts/how-compilers-turn-code-into-programs/), [How DNS Works: The Internet's Phone Book, Step by Step](/MachineAcademy/posts/how-dns-works-explained/).
+
+<ToolBox tools={['meta-tag-generator', 'json-formatter', 'image-compressor', 'website-status-checker', 'dns-lookup']} />

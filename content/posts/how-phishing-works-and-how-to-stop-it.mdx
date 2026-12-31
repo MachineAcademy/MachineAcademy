@@ -1,0 +1,94 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Phishing Works and How to Stop It: A Complete Defence Guide
+
+Phishing is the most successful attack on the internet, and it succeeds precisely because it does not attack computers first. It attacks people. A phishing message pretends to be from a bank, a delivery company, an employer, a cloud provider, or a colleague, and it tries to persuade the reader to do something the attacker wants: enter a password on a fake page, approve a login, open a malicious attachment, pay a fraudulent invoice, or reveal information that unlocks the next stage of an intrusion. Firewalls, encryption, and patched software matter enormously, but none of them can decide whether a convincing message in an inbox is honest. That decision sits with a human being, often busy, often on a phone, often under time pressure, and attackers have spent decades learning how to tilt it in their favour.
+
+This guide explains how phishing actually works, from the psychology of the lure to the infrastructure behind a fake login page, and then builds a complete defence: how to recognise suspicious messages, how organisations filter and authenticate mail, how passkeys and multi-factor authentication change the economics of credential theft, and what to do in the first minutes after someone clicks. The goal is not fear. Phishing is a solvable engineering and habits problem, and the layers that stop it are well understood.
+
+## What phishing is, and what it is not
+
+Phishing is social engineering delivered at scale. The classic form is a mass email imitating a trusted brand, sent to millions of addresses in the hope that a small fraction respond. Because sending email is cheap, even a success rate well below one percent can be profitable when the prize is a bank login, a corporate mailbox, or a payment. Variants adapt the same idea to other channels. Smishing uses text messages, vishing uses voice calls, and quishing hides a malicious link inside a QR code that bypasses many email filters and moves the victim onto a phone, where URLs are harder to inspect. Spear phishing narrows the target: the message is written for a specific person or team, using details gathered from public sources, and it is correspondingly more convincing. Whaling targets executives, whose authority can move money or override process.
+
+<Callout title="The attack is a story, not a file">
+  A phishing message succeeds when its story feels more plausible than the reader's suspicion. Urgency, authority, fear, curiosity, and helpfulness are the levers. Technical controls should therefore aim to break the story: show the real sender, slow the payment down, and make stolen passwords useless on their own.
+</Callout>
+
+## Anatomy of a phishing campaign
+
+A campaign begins with a goal. Credential harvesting aims to collect usernames and passwords, ideally with a session the attacker can reuse. Financial fraud aims at a payment, a gift card purchase, or a change of bank details. Initial access aims at a foothold inside an organisation, from which ransomware or data theft can follow. The goal determines the lure: a fake password-expiry notice for credentials, an overdue invoice for payment, a shared-document notification for access. Attackers research their targets when the value justifies it, harvesting names, roles, reporting lines, suppliers, and current projects from professional networks, company websites, and previous data breaches. Even mass campaigns borrow credibility from timing, clustering around tax deadlines, holiday deliveries, payroll cycles, and major product launches.
+
+Delivery infrastructure is disposable. Attackers register lookalike domains, abuse legitimate cloud hosting and form builders, compromise poorly secured websites, or send from accounts they already control. A domain registered minutes before use, with no history, is a signal defenders can score; so is a domain that differs from a real brand by one character, a swapped letter, or an extra word such as a support or secure prefix. Modern phishing kits automate the rest. A kit is a bundle of web pages imitating a login screen, scripts that record whatever the victim types, and often a relay that forwards credentials to the real service in real time. Kits are sold and rented, which means a convincing fake page no longer requires the attacker to be a skilled programmer.
+
+The landing page is where the theft happens. The best fakes copy branding, layout, and even error messages, and some proxy the genuine site so that the content is always current. Adversary-in-the-middle kits go further: the victim's browser talks to the attacker's server, which talks to the real service, passing pages back and forth. When the victim completes multi-factor authentication, the attacker captures not only the password but the authenticated session cookie, and can then replay that session from their own machine. This is why the type of second factor matters so much, a point we return to below. After harvesting, attackers move quickly: they test credentials, set mailbox forwarding rules to hide replies, search for financial threads, and try the same password against other services, because password reuse turns one phish into many accounts.
+
+## Why smart people click
+
+It is tempting to imagine that phishing victims are careless, but research and incident reports tell a different story. Attackers exploit normal cognition under load. A message arriving during a busy morning, matching an expected delivery or a real project, gets processed quickly. Authority cues, a senior title or a security warning, discourage questioning. Urgency compresses the time available for verification, and fear of account closure or a missed payment pushes toward action. On mobile devices the interface hides the very details that would help: sender addresses are truncated, URLs are invisible until tapped, and security indicators shrink. Even the padlock icon misleads, because it only means the connection to the fake site is encrypted, not that the site is genuine.
+
+## Recognising a suspicious message
+
+Recognition starts with the sender, not the branding. Logos and layouts are trivial to copy; the actual sending address and domain are harder, though not impossible, to fake. Check whether the domain exactly matches the organisation it claims to be, letter by letter, and be wary of display names that hide a mismatched address behind a familiar name. Hover over links on a desktop, or long-press on mobile, to see the destination before opening it, and treat shortened URLs and QR codes with extra suspicion because they conceal where you will land. A link whose visible text names one site while the destination names another is a classic tell.
+
+Content signals matter too. Unexpected urgency, threats of closure, secrecy demands, and requests to bypass normal process are the grammar of fraud. So are requests that arrive through an unusual channel: a chief executive asking for gift cards by text, a supplier changing bank details by email alone, a help desk asking for a password or a one-time code. Legitimate organisations almost never ask for passwords or codes, and any request for them should be treated as hostile until proven otherwise. Attachments deserve the same caution, especially documents that ask you to enable macros or content, archives that hide executables, and files whose type does not match their story, such as an invoice arriving as a script.
+
+<Callout title="Never authenticate through a link you were sent">
+  If a message says your account needs attention, close the message and open the service directly through its app or a bookmark you trust. The genuine problem, if one exists, will still be there, and the fake page will never get your password.
+</Callout>
+
+## How organisations filter and authenticate mail
+
+Defence begins before the inbox. Mail authentication standards let receiving systems check whether a message is really from the domain it claims. SPF lists the servers allowed to send for a domain. DKIM adds a cryptographic signature that survives forwarding and proves the message was authorised by the domain owner. DMARC ties the two together, tells receivers what to do with failures, and provides reports that reveal abuse. A domain with a strict DMARC policy is much harder to impersonate exactly, which forces attackers toward lookalike domains that filters and users can learn to spot. Every organisation that sends mail should publish all three, and every organisation that receives mail should enforce them.
+
+Filtering layers then score what remains. Secure email gateways and built-in mailbox protections examine sender reputation, domain age, link destinations, and attachment behaviour, sometimes detonating attachments in a sandbox and rewriting links so they can be checked again at click time. Modern filters use machine learning over message content and communication patterns, flagging first-time senders, impersonation of executives, and conversations that deviate from normal payment behaviour. External-sender banners, while easy to ignore, still help when they are rare and meaningful. None of these layers is perfect, and attackers test against them, but each one raises the cost of reaching a human.
+
+## Making stolen passwords useless
+
+Because some messages will always get through, the next layer assumes a password may be stolen and makes it insufficient. Unique passwords per service, generated and stored by a password manager, contain the blast radius of any single phish, and a manager that refuses to autofill on a lookalike domain is itself a phishing detector. Multi-factor authentication adds a second proof, but the proofs differ. Codes sent by text message or generated by an app can be relayed by an adversary-in-the-middle kit in real time. Push approvals can be worn down by repeated prompts. Phishing-resistant methods, passkeys and hardware security keys based on the FIDO2 and WebAuthn standards, bind the credential to the genuine site's origin, so a fake page simply cannot obtain a valid response. Where passkeys are available, they are the single strongest upgrade an individual or organisation can make.
+
+| Defence layer | What it stops | Key limitation |
+| --- | --- | --- |
+| SPF, DKIM, DMARC | Exact-domain spoofing of your brand | Does not stop lookalike domains or compromised accounts |
+| Email filtering and link rewriting | Known-bad senders, malicious links and attachments | Novel lures and plain-text fraud can pass |
+| User recognition and reporting | Novel lures that reach the inbox | Humans under pressure make mistakes |
+| Payment process and dual approval | BEC and invoice redirection | Only works if exceptions are truly refused |
+| Unique passwords and a password manager | Credential reuse across services | Does not stop use of the phished account itself |
+| Passkeys and hardware keys | Credential and session theft via fake pages | Requires service and device support |
+| Detection and rapid response | Damage after a successful click | Depends on fast reporting and rehearsed playbooks |
+
+## What to do after a click
+
+Speed matters more than blame. If you entered credentials on a suspicious page, change that password immediately from a clean device or a directly opened app, revoke active sessions where the service allows it, and check recovery addresses, forwarding rules, and connected applications for changes you did not make. If you approved a login you did not initiate, treat the account as compromised and contact the provider or your IT team at once. If you opened an attachment and enabled content, disconnect the device from the network if your organisation's guidance says so, and report it before trying to clean it yourself, because responders may need evidence. If money was sent, contact the bank immediately; recall is sometimes possible in the first hours and rarely after.
+
+## Frequently asked questions
+
+### How can I tell whether a login page is fake?
+
+Check the domain in the address bar letter by letter, and prefer reaching services through their app or your own bookmark rather than a sent link. A password manager that will not autofill is a strong warning sign. Remember that a padlock only proves encryption to that site, not that the site is the one you intended.
+
+### Is multi-factor authentication enough to stop phishing?
+
+It helps greatly, but not all factors are equal. Text-message and app codes can be relayed by real-time phishing kits, and push approvals can be abused. Passkeys and hardware security keys are phishing-resistant because they are bound to the genuine site, so they should be preferred wherever supported.
+
+### What is the difference between phishing and spear phishing?
+
+Phishing is bulk deception sent to many people with a generic lure. Spear phishing is tailored to a specific person or organisation using researched details, which makes it far more convincing and is often used for initial access or large payments. Whaling is spear phishing aimed at executives.
+
+### What should a small business do first?
+
+Turn on DMARC for your domain, enforce multi-factor authentication with passkeys where possible, require dual approval and call-back verification for payments and bank-detail changes, and give staff a simple way to report suspicious mail. These four steps address the most common and most expensive attacks.
+
+### I clicked a link but entered nothing. Am I safe?
+
+Often yes, especially if nothing downloaded and no permissions were granted, but do not assume. Close the page, check for unexpected downloads, run your security software's scan, and report the message if it came to a work account so others can be protected. If anything was typed or approved, follow the full reset steps.
+
+## Conclusion
+
+Phishing works by telling a believable story at a busy moment and harvesting whatever the victim hands over: a password, a code, a payment, or a session. Its infrastructure, lookalike domains, rented kits, and real-time relays, is industrial, but its defences are equally mature. Authenticate mail with SPF, DKIM, and DMARC so exact impersonation fails. Filter aggressively, teach recognition, and make reporting fast and blameless. Slow down payments with dual approval and independent verification, because process defeats urgency. Make passwords unique, keep them in a manager, and move to passkeys so a fake page cannot collect anything reusable. Finally, rehearse the response so that the occasional successful click becomes a contained incident rather than a breach. No single layer is perfect; together, they change phishing from an easy harvest into an expensive, unreliable attack.
+
+## Continue reading
+
+Explore related guides: [Cybersecurity Fundamentals: The Complete Guide](/MachineAcademy/posts/cybersecurity-fundamentals-complete-guide/), [How Encryption Works: Symmetric and Asymmetric](/MachineAcademy/posts/how-encryption-works-symmetric-asymmetric/), [How DNS Works, Explained](/MachineAcademy/posts/how-dns-works-explained/).
+
+<ToolBox tools={['website-status-checker', 'dns-lookup', 'ssl-checker', 'ip-lookup', 'password-strength-checker']} />

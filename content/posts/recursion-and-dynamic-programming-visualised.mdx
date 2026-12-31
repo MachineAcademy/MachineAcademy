@@ -1,0 +1,93 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# Recursion and Dynamic Programming, Visualised: Thinking in Subproblems
+
+Some problems contain smaller copies of themselves. A folder contains folders, an expression contains expressions, and the best route through a grid passes through the best routes to neighbouring cells. Recursion is the programming technique that matches this shape: a function that solves a problem by calling itself on smaller inputs until the input is trivial. Dynamic programming begins where plain recursion starts repeating itself, remembering answers to subproblems instead of recomputing them, and it transforms some impossibly slow algorithms into fast ones with a single idea: never solve the same subproblem twice.
+
+This guide builds both ideas visually. It starts with the call stack and the anatomy of a recursive function, shows how recursion trees expose wasted work, and then develops memoisation and tabulation as the two standard forms of dynamic programming. Along the way it covers the classic problem families — sequences, grids, knapsacks, and string editing — and the judgement needed to recognise when dynamic programming applies and when it does not.
+
+## The anatomy of a recursive function
+
+Every correct recursive function has two parts. The base case handles the smallest input directly, without further calls: the factorial of zero is one, an empty list has length zero, a leaf node has no children to visit. The recursive case reduces the problem, calling the function on a strictly smaller input and combining the result into an answer for the current input. Factorial is the textbook miniature: factorial of n is n multiplied by factorial of n minus one, until n reaches zero. Each call waits for the smaller call beneath it, so the computation descends to the base case and then unwinds, multiplying as it returns.
+
+Picture the call stack as a stack of plates, or better, as a spiral staircase descending into smaller and smaller rooms. Each call adds a frame holding its own local variables and the point where execution will resume. When the base case returns, frames pop off one by one. This picture explains recursion's costs and its failure modes. Deep recursion consumes stack memory proportional to its depth, and a missing or unreachable base case descends forever until the stack overflows. It also explains recursion's elegance for tree-shaped data: traversing a file system, evaluating an arithmetic expression, or searching a game tree all follow the data's own branching structure, and the recursive code is often shorter and clearer than any manual loop with an explicit stack.
+
+<Callout title="Trust the recursive call">
+  The key mental shift in recursion is to trust that the recursive call already works for smaller inputs. You only design two things: the base case, and how to combine a smaller answer into the current one. Tracing every call by hand is how beginners get lost.
+</Callout>
+
+## Recursion trees and repeated work
+
+Single-chain recursion, like factorial, makes one call per level. Branching recursion makes several, and the calls form a tree. The naive Fibonacci function is the classic warning: fib of n calls fib of n minus one and fib of n minus two, each of which branches again. Drawn as a tree, the problem is obvious. The same values appear again and again — fib of three is computed in many separate branches — and the total number of calls grows exponentially, roughly doubling with each increment of n. Computing fib of fifty this way would take longer than anyone is willing to wait, even though the underlying sequence has only fifty distinct values.
+
+That gap, between the size of the call tree and the number of distinct subproblems, is exactly where dynamic programming lives. Two properties signal that it applies. Optimal substructure means an optimal solution can be assembled from optimal solutions to subproblems. Overlapping subproblems means the recursion revisits the same smaller inputs many times. Fibonacci has both. So do shortest paths in grids, edit distance between strings, and the knapsack problem. When a problem has optimal substructure but no overlap, as in merge sort, plain divide and conquer is already efficient and there is nothing to remember. When it has overlap but no optimal substructure, remembering answers does not help you assemble a correct final result.
+
+## Memoisation: recursion with a memory
+
+Memoisation, sometimes spelled memoization, is the smallest possible change to a recursive function: before computing, check a cache keyed by the arguments; after computing, store the result. Applied to Fibonacci, the exponential tree collapses. Each distinct value is computed once, every later request is a cache lookup, and the running time becomes linear. The recursion, the base case, and the combining logic are untouched — only the repetition is removed. This top-down style is often the easiest way to convert a correct brute-force recursion into an efficient solution, because you keep the natural problem decomposition and let the cache prune the tree.
+
+The visualisation to keep in mind is the recursion tree with duplicate subtrees folded together into a directed acyclic graph. Nodes are subproblems, edges are dependencies, and memoisation guarantees each node is evaluated once. The total work is then roughly the number of distinct subproblems multiplied by the work needed to combine their answers. Counting states and transitions this way gives you the time complexity of almost any dynamic programming solution before you write it: a grid problem with a million cells and four transitions per cell is a few million operations, while a problem whose state includes two positions in strings of length one thousand has a million states before transitions are even counted.
+
+## Tabulation: building answers bottom-up
+
+Tabulation flips the direction. Instead of recursing from the goal down to base cases, you fill a table from the smallest subproblems upward, in an order that guarantees every dependency is ready before it is needed. Fibonacci becomes a loop filling an array. Grid path counting becomes filling cells row by row, each cell summing the counts from above and from the left. The table is the same set of subproblems memoisation would have cached; only the evaluation order and the absence of function-call overhead differ.
+
+Tabulation has practical advantages. It avoids recursion depth limits, it often runs faster in constant factors, and it makes space optimisation visible: if each row of a table depends only on the previous row, you can keep two rows, or even one, instead of the whole table, reducing memory from quadratic to linear. Its cost is that you must figure out a valid filling order and you compute every state in the table, including ones a top-down search might never visit. Memoisation computes only reachable states and follows the problem's natural recursion, at the price of call overhead and stack depth. Experienced programmers choose based on the shape of the state space: sparse or irregular dependencies favour memoisation, dense regular tables favour tabulation.
+
+| Aspect | Plain recursion | Memoisation (top-down) | Tabulation (bottom-up) |
+| --- | --- | --- | --- |
+| Direction | Goal down to base cases | Goal down, with a cache | Smallest subproblems up to the goal |
+| Repeated subproblems | Recomputed every time | Computed once, then looked up | Computed once by construction |
+| Fibonacci of 50 | Exponential, effectively never finishes | Linear, 51 states | Linear, 51 table entries |
+| Memory | Call stack depth | Cache plus call stack | Table, often reducible to one or two rows |
+| Main risk | Stack overflow, exponential blow-up | Stack depth on long chains | Wrong filling order, computing unneeded states |
+| Best for | Tree-shaped data, divide and conquer | Sparse or irregular state spaces | Dense grids, sequences, classic DP tables |
+
+## The classic problem families
+
+Most dynamic programming problems are variations on a few shapes. Sequence problems process one array or string: longest increasing subsequence, house robber, coin change. Their state is usually a position, sometimes with an extra dimension such as the number of coins used or whether the previous item was taken. Grid problems process two dimensions: unique paths, minimum path sum, dungeon-style games where the state is a cell and transitions come from neighbours. Knapsack problems choose a subset under a capacity limit; the state pairs an item index with remaining capacity, and the decision at each state is the famous take-it-or-leave-it branch. String problems compare two sequences: edit distance, longest common subsequence, and sequence alignment in bioinformatics all fill a table whose rows and columns are the two strings, with transitions for matching, inserting, deleting, or substituting characters.
+
+Recognising the family tells you the state, and defining the state precisely is most of the work. A good state captures everything the future needs to know about the past, and nothing more. If your recursion needs to know which specific items were chosen, the state is too detailed and the table explodes. If it forgets something that affects future choices, such as remaining capacity or the last character matched, the answers will be wrong. The craft of dynamic programming is largely the craft of finding the smallest sufficient summary of history.
+
+<Callout title="State, transition, base case, order">
+  Every dynamic programming solution answers four questions. What is the state? How does a state combine smaller states, the transition? What are the base cases? In what order are states computed? If you can write those four answers in plain language, the code is usually straightforward.
+</Callout>
+
+## From brute force to dynamic programming, step by step
+
+A reliable workflow starts with brute-force recursion. Write the recursive function that tries every choice, however slow, and verify it on tiny inputs where you can check answers by hand. Then inspect its call tree: if the same arguments recur, add memoisation and measure the improvement. If the state space is a dense table and recursion depth is a concern, convert to tabulation. Finally, look for space reductions, such as keeping only the previous row, and consider whether the transition can be optimised with prefix sums or monotonic structures.
+
+Two cautions complete the picture. First, dynamic programming trades memory for time, and a state space can be too large for either: a knapsack with capacity in the billions has a table no machine can hold, which is why such problems are called pseudo-polynomial and sometimes need greedy or approximation methods instead. Second, not every problem with choices has optimal substructure. Where a locally optimal choice can ruin the global optimum in ways subproblems cannot capture, dynamic programming needs a richer state or does not apply at all. Testing your recurrence against brute force on many small random inputs is the standard defence, and it catches both wrong transitions and missing state.
+
+## Frequently asked questions
+
+### What is the difference between recursion and dynamic programming?
+
+Recursion is a way of structuring a computation as smaller copies of itself. Dynamic programming is an optimisation for recursive problems whose subproblems overlap: it stores each subproblem's answer so it is computed once. All dynamic programming can be viewed through recursion, but most recursion, such as tree traversal, has no overlapping subproblems and needs no table.
+
+### When should I use memoisation instead of tabulation?
+
+Use memoisation when the reachable states are a small or irregular subset of the possible table, or when the recursive structure is much clearer than a filling order. Use tabulation when the table is dense, recursion depth might overflow the stack, or you want to reduce memory by keeping only recent rows.
+
+### How do I know if a problem can be solved with dynamic programming?
+
+Check for the two properties: optimal substructure, where optimal answers are built from optimal sub-answers, and overlapping subproblems, where the same smaller inputs recur. If a brute-force recursion repeats itself and its choices combine cleanly, dynamic programming almost certainly applies.
+
+### Why does naive Fibonacci take exponential time?
+
+Because each call branches into two smaller calls, and the same values are recomputed in exponentially many branches. The number of distinct subproblems is only linear, so memoisation or tabulation collapses the running time from exponential to linear.
+
+### Can dynamic programming run out of memory?
+
+Yes. The table size is the number of states, and states multiply across dimensions: two string positions, an item index times a capacity, or a position times a mask of chosen items can grow very quickly. Space optimisation, such as keeping one row, helps when transitions only look back a limited distance.
+
+## Conclusion
+
+Recursion matches problems that contain smaller copies of themselves, descending through a call stack to base cases and combining answers on the way back up. When that descent branches and repeats the same subproblems, the recursion tree grows exponentially while the distinct work stays small, and dynamic programming closes the gap by remembering. Memoisation adds a cache to top-down recursion; tabulation fills a table bottom-up and often shrinks memory to a row or two. Across sequences, grids, knapsacks, and string editing, the method is the same: define a state that summarises history, write the transition, set the base cases, and compute in a valid order. Visualising subproblems as nodes in a graph, each solved exactly once, turns an intimidating technique into a simple discipline — think in subproblems, and never solve the same one twice.
+
+## Continue reading
+
+Explore related guides: [Algorithms and Big O Notation Explained](/MachineAcademy/posts/algorithms-and-big-o-notation-explained/), [Data Structures Every Developer Should Master](/MachineAcademy/posts/data-structures-every-developer-should-master/), [How Compilers Turn Code into Programs](/MachineAcademy/posts/how-compilers-turn-code-into-programs/).
+
+<ToolBox tools={['scientific-calculator', 'data-size-converter', 'text-diff', 'json-formatter', 'case-converter']} />

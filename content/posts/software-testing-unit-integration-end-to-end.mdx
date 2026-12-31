@@ -1,0 +1,104 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# Testing Software Properly: Unit, Integration and End-to-End Tests
+
+Every team says it values quality, but the teams that actually ship reliable software share a specific habit: they write automated tests at several levels, each level answering a different question. Unit tests ask whether a small piece of logic behaves correctly in isolation. Integration tests ask whether pieces work together across real boundaries such as databases, queues, and APIs. End-to-end tests ask whether a user can complete an important journey through the whole system. Confusing these levels, or relying on only one of them, is how projects end up with suites that are slow, flaky, and still unable to catch the bugs that reach production.
+
+This guide explains how to test software properly. It covers the testing pyramid and its modern refinements, what makes a good unit test, how integration tests differ in scope and cost, where end-to-end tests earn their keep, and the supporting practices, from test doubles and fixtures to continuous integration, coverage, and flakiness control, that turn a pile of tests into a safety net developers trust.
+
+## Why automated testing matters
+
+Manual testing does not scale with software. A growing product accumulates features faster than humans can recheck them, and the bugs that matter most are regressions, where a change in one place quietly breaks behavior somewhere else that nobody thought to retest. Automated tests convert knowledge about correct behavior into executable checks that run on every change, in minutes, without fatigue.
+
+The economic argument is straightforward. A defect caught by a unit test during development costs minutes. The same defect caught in production costs incident response, data repair, customer trust, and sometimes regulatory consequences. Testing is therefore not a phase after development but part of development itself, and the relevant question is never whether to test but how to distribute effort across levels so that feedback is fast where possible and realistic where necessary.
+
+<Callout title="Tests buy confidence to change">
+  The real product of a test suite is not bug counts; it is the confidence to refactor, upgrade dependencies, and ship frequently. A suite developers do not trust, because it is slow or flaky, buys none of that.
+</Callout>
+
+## The testing pyramid
+
+The classic testing pyramid, popularized by Mike Cohn, arranges tests by scope and cost. At the wide base sit many unit tests: fast, focused, and cheap to write and maintain. In the middle sit fewer integration tests, slower because they involve real infrastructure. At the narrow top sit a small number of end-to-end tests that drive the full system as a user would, the most realistic and by far the most expensive and fragile. The shape is a warning against the inverted pyramid, sometimes called the ice-cream cone, where teams rely mostly on manual and end-to-end testing and discover problems late, slowly, and with poor diagnostics about where the fault lies.
+
+Modern practice refines rather than abandons the pyramid. Some teams describe a testing trophy that emphasizes integration tests for user-facing applications, on the grounds that they catch wiring mistakes unit tests miss while remaining faster than full browser tests. Others add static analysis, type checking, and linting as a foundation below unit tests. The principle underneath every variant is stable: push each check to the lowest level that can meaningfully verify it, reserve expensive levels for what only they can prove, and keep the whole suite fast enough to run on every commit.
+
+## Unit tests: small, fast, isolated
+
+A unit test exercises one unit of behavior, typically a function, method, or small class, with its collaborators replaced by controlled substitutes where necessary. Good unit tests follow the arrange, act, assert pattern: set up inputs, invoke the behavior, and verify the outcome. They test observable behavior rather than implementation details, so refactoring internals does not break them. They are deterministic, independent of execution order, and fast enough that thousands run in seconds. Names describe the scenario and expected result, so a failure reads like a specification of what broke.
+
+Unit tests shine for logic with many cases: pricing rules, validation, parsing, state machines, date handling, and algorithmic code. Parameterized tests express tables of inputs and expected outputs compactly, and property-based testing goes further by generating many random inputs and checking invariants, such as that encoding then decoding returns the original value, which finds edge cases example-based tests miss. The limits of unit tests are equally clear. They cannot prove that components are wired together correctly, that a database query matches the real schema, or that a user can actually complete checkout. A suite of only unit tests can be entirely green while the deployed system fails, which is why the higher levels exist.
+
+Test doubles deserve care because they define what isolation means. A stub returns canned answers, a mock also verifies interactions, a fake is a lightweight working implementation such as an in-memory repository, and a spy records calls for later assertion. Overusing mocks couples tests to implementation and produces brittle suites that pass while real behavior breaks; preferring fakes and testing through public interfaces keeps tests honest. The goal is not to mock everything but to isolate the unit from slow, nondeterministic, or external concerns such as clocks, randomness, networks, and filesystems, ideally by injecting those dependencies so production code is designed for testability.
+
+## Integration tests: real boundaries, real wiring
+
+Integration tests verify that components work together across a real boundary. Typical examples include a service against a real database, an API endpoint through its framework and serialization layer, a consumer against a message queue, or a client against a stubbed third-party contract. They catch the class of bugs unit tests structurally cannot: wrong SQL, missing migrations, mismatched field names, incorrect transaction handling, misconfigured routing, and serialization that drops data. Because they involve infrastructure, they are slower and need environment management, so test containers that spin up disposable databases, transactional rollback between tests, and careful fixture design keep them reliable and parallelizable.
+
+Contract testing is a valuable specialization for distributed systems. Instead of deploying every service to test one interaction, consumer-driven contracts record what a consumer expects from a provider, and the provider verifies it satisfies those expectations in its own pipeline. This catches breaking API changes early without the cost and flakiness of a full shared environment.
+
+<Callout title="Test at the boundary you own">
+  Integration tests are most valuable at boundaries your code controls: your database schema, your API surface, your queue messages. Testing a vendor's behavior adds cost without adding confidence in your system.
+</Callout>
+
+## End-to-end tests: critical journeys only
+
+End-to-end tests drive the complete system, usually through a real browser or mobile interface, from user action to persisted result. They are the only tests that prove the assembled product works: authentication, routing, frontend state, API calls, background jobs, and database writes cooperating in production-like configuration. That realism is expensive. End-to-end tests are slow, sensitive to timing and animation, dependent on seeded data, and prone to flakiness that erodes trust in the entire suite. The discipline is to cover a small set of critical journeys, such as signing up, purchasing, and recovering an account, with stable selectors and explicit waits for conditions rather than fixed sleeps, and to test everything else at lower levels.
+
+Smoke tests are the pragmatic subset run against production or staging after each deployment, verifying that key pages load, health endpoints respond, and a synthetic transaction succeeds. Visual regression testing complements functional end-to-end tests by comparing screenshots to detect layout breakage that assertions miss, particularly valuable for design systems and marketing pages.
+
+| Level | Scope | Speed | What it proves | Typical count |
+| --- | --- | --- | --- | --- |
+| Unit | One function or class, isolated | Milliseconds | Logic is correct across cases | Thousands |
+| Integration | Components across a real boundary | Seconds | Wiring, queries, contracts work | Hundreds |
+| End-to-end | Whole system through the user interface | Minutes | Critical journeys succeed | Dozens |
+| Smoke | Deployed system, key paths | Seconds to minutes | Release is alive and sane | A handful |
+| Contract | Consumer expectations vs provider | Seconds | APIs have not broken consumers | Per integration |
+
+## Test-driven development and when to write tests
+
+Test-driven development writes a failing test first, implements the minimum to pass it, then refactors with the suite as protection. Its benefits are design pressure toward small, decoupled units and a suite that grows with the code rather than trailing behind it. It is not mandatory for good testing, and it fits exploratory work, prototypes, and some user-interface development less naturally, but writing tests alongside implementation, rather than in a later hardening phase that rarely arrives, is close to universal among effective teams. For legacy code without tests, characterization tests that record current behavior, however imperfect, create a safety net before refactoring begins.
+
+What to test matters more than how much. Prioritize behavior that is critical, complex, or frequently changed, and the failure modes that have actually bitten users. Boundary values, empty and null inputs, error paths, permission checks, and concurrency-sensitive code deserve explicit cases. Trivial getters, framework behavior, and third-party library internals do not. A test that never fails when the code breaks is worse than no test, because it manufactures confidence, so mutation testing, which deliberately introduces small faults and checks that tests detect them, is a useful audit for important modules.
+
+## Coverage, flakiness, and continuous integration
+
+Code coverage measures which lines or branches tests execute. It is a useful diagnostic for finding untested areas and a poor target in itself, since tests can execute code without asserting anything meaningful, and chasing a percentage encourages low-value tests. Treat coverage as a floor that should not regress on changed code, review uncovered branches in critical modules, and judge suite quality by the bugs it catches and the confidence it gives. Branch coverage and mutation score say more than raw line coverage where the tooling supports them.
+
+Flaky tests, which pass and fail without code changes, are corrosive because developers learn to ignore red builds. Common causes are shared mutable state between tests, dependence on wall-clock time or ordering, real network calls, and race conditions in asynchronous assertions. The remedies are isolation, deterministic fixtures, injected clocks, retries only as a temporary diagnostic rather than a cure, and a strict policy of quarantining and fixing or deleting flaky tests quickly. Continuous integration ties everything together: run fast tests on every push, the full suite before merging, and end-to-end and smoke tests against deployed environments, with results visible where developers already work. Parallel execution, test sharding, and caching keep feedback under the threshold where people stop waiting for it.
+
+## Testing in practice across the stack
+
+The levels apply everywhere, with local flavor. Backend services lean on unit tests for domain logic and integration tests against real databases, because data correctness is where they fail. Frontend applications unit-test state logic and components, integration-test rendered behavior with mocked network layers, and reserve browser tests for core flows. Mobile teams add device and operating-system variation, pushing logic into shared, easily tested layers. Data pipelines test transformations as pure functions, validate schemas as contracts, and run end-to-end checks on sampled data. In each case the pyramid shape holds even though the tools, from pytest and JUnit to Jest, Vitest, Playwright, and Cypress, differ.
+
+## Frequently asked questions
+
+### How many tests of each type should we have?
+
+Follow the pyramid shape rather than a fixed ratio: many fast unit tests, a moderate number of integration tests at real boundaries, and a small set of end-to-end tests for critical journeys. If end-to-end tests dominate runtime or failures, checks are living at too high a level.
+
+### What is the difference between a mock and a fake?
+
+A mock is a test double programmed with expectations about how it will be called, and it verifies those interactions. A fake is a simplified working implementation, such as an in-memory database, that behaves realistically without external infrastructure. Fakes usually produce less brittle tests.
+
+### Is one hundred percent code coverage a good goal?
+
+No. Coverage shows what executed, not what was verified, and pursuing the last percent forces tests for trivial or unreachable code. Use coverage to find untested critical paths, prevent regressions on changed code, and rely on assertions and mutation testing for quality.
+
+### Why do our end-to-end tests keep failing randomly?
+
+Usually because of timing assumptions, shared test data, animations, or dependence on external services. Wait for explicit conditions instead of sleeping, isolate data per test, use stable selectors, stub third parties, and quarantine flaky tests while fixing root causes rather than retrying blindly.
+
+### Should tests be written before the code?
+
+Test-driven development helps design and guarantees tests exist, and many teams swear by it for logic-heavy code. The essential practice is writing tests with the implementation, at the right levels, before the change ships, whichever order within that window works for the team.
+
+## Conclusion
+
+Testing software properly means distributing checks across levels according to what each can prove. Unit tests verify logic quickly and in isolation, with test doubles standing in for slow or external collaborators. Integration tests verify real boundaries, database queries, API wiring, and contracts, catching the failures unit tests cannot see. End-to-end tests verify a small number of critical user journeys through the assembled system, accepting high cost for unmatched realism. Around those levels, disciplined fixtures, deterministic design, coverage used as a diagnostic, aggressive flakiness control, and continuous integration turn tests into a trustworthy safety net. Teams that build that net ship faster, not slower, because every change is checked in minutes and refactoring stops being an act of faith.
+
+## Continue reading
+
+Explore related guides: [DevOps Explained: CI/CD, Docker and Kubernetes](/MachineAcademy/posts/devops-explained-ci-cd-docker-kubernetes/), [Python vs JavaScript: Which to Learn First](/MachineAcademy/posts/python-vs-javascript-which-to-learn-first/), [Git Internals: How Version Control Works Under the Hood](/MachineAcademy/posts/git-internals-how-version-control-works/).
+
+<ToolBox tools={['json-formatter', 'regex-tester', 'text-diff', 'word-counter', 'case-converter']} />

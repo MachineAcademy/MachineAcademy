@@ -1,0 +1,94 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# SQL Injection and XSS: How the Two Classic Web Attacks Work
+
+Two vulnerabilities have haunted the web for more than two decades, surviving framework after framework and generation after generation of developers. SQL injection lets an attacker speak directly to a database through a field that was only supposed to contain data. Cross-site scripting, universally shortened to XSS, lets an attacker run JavaScript in another user's browser through a page that was only supposed to display content. Both were understood by the early 2000s, both have simple, well-known fixes, and both still appear near the top of every serious list of web risks. Understanding them deeply is therefore not an academic exercise. It is the clearest possible lesson in the single principle that underlies most of web security: never confuse data with code.
+
+This guide explains how each attack works at the level of the actual query and the actual page, why the classic defences succeed where filtering fails, and how modern frameworks, database drivers, and browser security headers combine to close both holes. The examples are deliberately simple, because the mechanism matters more than any particular payload, and the fixes are the ones production systems should already be using.
+
+## The root cause: data treated as code
+
+Every web application takes input from strangers and does something with it. A search box sends text to a database query. A comment form stores text that will later be shown to other visitors. A profile page displays a name that its owner typed. In each case the application must maintain a boundary between instructions, which the developer wrote and controls, and data, which the user supplied and must never be able to change the meaning of those instructions. Injection attacks are what happens when that boundary is built by gluing strings together. If user input is pasted into a SQL query as text, characters in the input can end the intended string and begin new SQL. If user input is pasted into an HTML page as markup, characters in the input can end the intended text and begin new elements and scripts.
+
+The consequences differ because the interpreters differ. The database interpreter executes SQL with the application's privileges, so injection there reaches whatever data the application can reach. The browser interpreter executes JavaScript in the security context of the vulnerable site, so injection there reaches whatever the victim's session can do. But the shape of the bug is identical, and so is the shape of the cure: pass data through a channel that cannot be mistaken for code, whether that means bound parameters for the database or proper output encoding for the page. Everything else, blocklists, filters, and sanitizers, is a fallback for cases where the clean channel is unavailable.
+
+<Callout title="One principle, two interpreters">
+  SQL injection and XSS are the same mistake aimed at different interpreters: untrusted data is concatenated into a language, SQL or HTML and JavaScript, where it can change the program's meaning. The fix is always to keep data and code in separate channels.
+</Callout>
+
+## How SQL injection works
+
+Consider a login form backed by a query built by string concatenation, where the application inserts the submitted username and password directly into the SQL text. The developer imagines the input will be a name and a secret. An attacker instead submits a username containing a quote and a logical condition that is always true, so the database sees a query whose condition no longer depends on knowing the password at all. The quote closes the string the developer opened, the injected condition rewrites the logic, and a comment marker can silence the remainder of the original query. The database is not being fooled or exploited in any exotic sense; it is faithfully executing the query it was given. The bug is that the application let a stranger help write that query.
+
+Once an attacker can shape a query, the range of outcomes is wide. A UNION-based injection appends a second result set, letting the attacker read columns from other tables through a page that was only meant to show products or articles. Error-based and blind techniques extract data when nothing is displayed directly: the attacker asks yes-or-no questions, such as whether the first character of an administrator's password hash is a particular letter, and infers the answer from whether the page changes, or from how long the response takes when a delay is injected conditionally. Automated tools can run thousands of such questions and reconstruct entire tables. In the worst configurations, injection can modify or delete data, write files, or execute operating-system commands through database features, turning a web bug into full server compromise.
+
+## The fix: parameterised queries
+
+The correct defence is the prepared statement with bound parameters, sometimes called a parameterised query. The application sends the query structure to the database separately from the values, using placeholders where data belongs. The database parses the structure once, and the values are then supplied as data of known types. A username containing quotes, conditions, or comment markers is compared literally against stored usernames and matches nothing. It cannot alter the query's logic because it never becomes part of the query's text. Every mainstream language and database driver supports this, and object-relational mappers use it by default for values, which is why injection is now usually found where developers bypass the safe path: hand-built reporting queries, dynamic sorting, legacy code, and places where identifiers such as table or column names are interpolated.
+
+That last case deserves care, because placeholders bind values, not identifiers or keywords. If an application lets users choose a sort column or direction, those choices must be mapped through a strict allowlist of known-safe options in code, never inserted raw. The same applies to dynamic table names and optional clauses: build the structure from fixed fragments chosen by the program, and bind every user-supplied value. Defence in depth then limits the damage if a bug survives. The database account used by the application should have only the permissions it needs, so a read-only reporting feature cannot delete tables. Error messages shown to users should be generic, with detail kept in logs. A web application firewall can block obvious attack patterns as a temporary shield, but it is a seatbelt, not a substitute for parameterisation.
+
+## How cross-site scripting works
+
+XSS begins where user input is reflected or stored in a page without encoding appropriate to the context it lands in. In reflected XSS, the payload arrives in the request, often in a link the victim is persuaded to open, and is immediately echoed into the response page, where the victim's browser executes it as part of the trusted site. In stored XSS, the payload is saved, in a comment, a profile field, a support ticket, or a product review, and then served to every visitor who views it, which makes it far more powerful because no lure is needed and administrators are frequent victims. DOM-based XSS happens entirely in the browser, when client-side JavaScript takes data from the URL or another untrusted source and inserts it into the page using unsafe sinks such as innerHTML, without the server ever seeing the payload.
+
+What can injected script do? It runs with the page's origin, so it can read everything the page shows, act through the application's own interfaces as the victim, change what the victim sees, present fake login forms inside a genuine page, and send data to an attacker's server. It cannot usually read a session cookie marked HttpOnly, which is exactly why that flag exists, but it rarely needs to: performing actions directly, capturing keystrokes in forms, and exfiltrating page content are quite enough. Stored XSS in an admin panel is a classic path to full application takeover, because the script executes in the browser of the most privileged user.
+
+## The fix: context-aware output encoding
+
+The primary defence is encoding user data at the point of output so the browser treats it as text, never markup. In HTML content, characters such as angle brackets and ampersands are replaced with their entity forms. Inside an attribute, quotes must also be encoded and the attribute always quoted. Inside JavaScript, data should be passed as JSON with proper escaping rather than pasted into code, and inside URLs it must be percent-encoded and restricted to safe schemes. Modern frameworks do most of this automatically: React, Vue, Angular, and server-side template engines escape interpolated values by default, and the danger returns precisely where developers opt out, through dangerouslySetInnerHTML, v-html, or manual string building. Those escape hatches should be rare, reviewed, and fed only with content that has passed through a reputable HTML sanitizer such as DOMPurify when rich text is genuinely required.
+
+Browser-side layers then reduce the impact of any payload that slips through. A Content Security Policy can forbid inline scripts and restrict where scripts may load from, so injected markup cannot easily execute or exfiltrate, and nonce- or hash-based policies let legitimate scripts run without opening the door to injected ones. Trusted Types, where supported, force dangerous DOM sinks to receive values that have passed through a defined policy, attacking DOM XSS at its source. Cookies should carry HttpOnly so script cannot read them, Secure so they travel only over encrypted connections, and an appropriate SameSite attribute to limit cross-site sending. None of these replaces encoding, just as a firewall does not replace parameterised queries, but together they mean a single missed field is an incident rather than a catastrophe.
+
+<Callout title="Encode on output, validate on input">
+  Validation checks that input matches what the application expects, such as a number being a number. Encoding ensures that whatever is stored can never become markup or SQL when it is used. You need both, but encoding and parameterisation are what actually stop injection.
+</Callout>
+
+## Comparing the two attacks
+
+| Aspect | SQL injection | Cross-site scripting |
+| --- | --- | --- |
+| Interpreter abused | The database engine | The victim's browser |
+| Root cause | Input concatenated into a query | Input inserted into a page without encoding |
+| Primary victim | The application and its data | Other users of the site |
+| Typical impact | Data theft, modification, authentication bypass | Session actions as the victim, defacement, data theft from pages |
+| Correct fix | Prepared statements with bound parameters | Context-aware output encoding, framework auto-escaping |
+| Defence in depth | Least-privilege database accounts, generic errors | Content Security Policy, HttpOnly cookies, Trusted Types |
+| Failed approach | Blocking SQL keywords, manual quote escaping | Removing script tags, blocklisting event handlers |
+
+## Testing and finding these bugs safely
+
+Defenders find injection the way attackers do, by probing boundaries, but within their own systems and with permission. For SQL injection, the tell-tale signs are errors or behaviour changes when quotes and logical conditions are introduced into fields, and tools such as sqlmap automate confirmation against authorised targets. For XSS, harmless marker payloads that would execute a benign function if reflected unencoded reveal whether encoding is present, and browser developer tools show exactly how the page parsed the input. Fuzzing and dynamic scanning catch the obvious cases, while manual review finds the contextual ones, such as data that is safe in HTML content but unsafe inside a script block or an attribute. The aim of testing is not to collect payloads but to verify the invariant: no user input can change the structure of a query or a page, anywhere, including error pages, emails rendered as HTML, PDF generators, and admin tools that developers sometimes forget are also web applications.
+
+## Frequently asked questions
+
+### Are prepared statements completely safe against SQL injection?
+
+For values, yes, when used consistently: bound parameters cannot change query structure. Risk remains where developers concatenate identifiers, sort directions, or whole clauses, or where stored data is later used unsafely in a second query, sometimes called second-order injection. Allowlist structural choices and parameterise everywhere.
+
+### Does using a modern framework prevent XSS automatically?
+
+Largely, because frameworks escape interpolated values by default. Protection is lost where developers insert raw HTML, build markup by string concatenation, or place data into unsafe contexts such as unquoted attributes or script blocks. Treat every raw-HTML escape hatch as a security decision requiring sanitization and review.
+
+### What is the difference between reflected, stored, and DOM-based XSS?
+
+Reflected XSS echoes a payload from the current request into the response, usually via a crafted link. Stored XSS saves the payload and serves it to later visitors. DOM-based XSS occurs in client-side JavaScript that inserts untrusted data into the page unsafely, without the payload necessarily reaching the server.
+
+### Why not just block dangerous words and characters?
+
+Because both SQL and HTML offer countless equivalent spellings, encodings, and constructions, and legitimate users also need characters such as apostrophes. Blocklists break real input while missing attack variants. Parameterisation and encoding succeed because they remove the confusion between data and code entirely.
+
+### Which attack is more dangerous?
+
+It depends on context. SQL injection often reaches the whole database at once, including password hashes and personal data. Stored XSS in an administrative interface can hijack the most privileged sessions and spread through a trusted site. Mature security programmes treat both as critical and eliminate them by standard, not by severity arguments.
+
+## Conclusion
+
+SQL injection and XSS endure because they exploit the most basic act of web development, combining user input with queries and pages, and because a single missed spot is enough. Their mechanics are simple once seen clearly: a quote that escapes a string and rewrites a query, a tag that escapes text and becomes script in a victim's browser. Their fixes are equally clear and have been stable for years. Bind parameters so the database never parses data as SQL. Encode output for its context so the browser never parses data as markup, and let frameworks do it by default. Add least-privilege database accounts, a strict Content Security Policy, and hardened cookies so a surviving bug does limited harm. Teams that adopt these as non-negotiable standards, and test for the invariant rather than for individual payloads, close two of the oldest doors on the web for good.
+
+## Continue reading
+
+Explore related guides: [Cybersecurity Fundamentals: The Complete Guide](/MachineAcademy/posts/cybersecurity-fundamentals-complete-guide/), [Databases: SQL vs NoSQL, The Complete Guide](/MachineAcademy/posts/databases-sql-vs-nosql-complete-guide/), [How APIs Work: REST, GraphQL and WebSockets](/MachineAcademy/posts/how-apis-work-rest-graphql-websockets/).
+
+<ToolBox tools={['regex-tester', 'url-encoder', 'json-formatter', 'text-diff', 'slug-generator']} />
