@@ -1,0 +1,102 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Quantum Computing Works: Qubits, Superposition and Entanglement
+
+Quantum computers are often described as machines that try every answer at once, or as devices that will instantly break all encryption and solve every hard problem. Both descriptions are wrong in instructive ways. A quantum computer is a machine that manipulates information according to the rules of quantum mechanics, using superposition, interference and entanglement to arrange that wrong answers cancel and right answers reinforce for certain carefully structured problems. For those problems, the speedup can be dramatic. For most everyday computing, a classical computer remains far better, and will for the foreseeable future.
+
+This guide explains how quantum computing actually works. It covers qubits and how they differ from classical bits, what superposition and entanglement really mean, how quantum gates and circuits compute, why measurement is both essential and destructive, and how decoherence and error correction dominate the engineering. It then examines the algorithms that justify the field, from Shor's factoring algorithm to Grover's search and quantum simulation, the competing hardware approaches, and a realistic assessment of what quantum computers can and cannot do today and in the years ahead.
+
+## From bits to qubits
+
+A classical bit is a physical system with two distinguishable states, labelled 0 and 1, realised by a voltage, a magnetisation direction, or charge in a transistor. A qubit, short for quantum bit, is a two-level quantum system whose state is described by a combination, called a superposition, of the basis states |0⟩ and |1⟩. Mathematically the state is written as a pair of complex numbers, the amplitudes, whose squared magnitudes give the probabilities of measuring 0 or 1. A qubit can therefore be described by continuous quantities, but, crucially, a measurement reveals only a single bit of outcome. The richness is in how amplitudes evolve and interfere before measurement, not in reading out many answers at once.
+
+The power of qubits appears when many are combined. A register of n classical bits holds one of 2^n possible values at a time. A register of n qubits is described by 2^n amplitudes, one for each basis state, and operations on the register transform all of those amplitudes together according to linear rules. Fifty qubits need more amplitudes than there are atoms in a large object to write down classically, which is why simulating a quantum computer on a classical machine becomes infeasible quickly, and why quantum hardware is interesting at all. But those amplitudes are not directly readable. A computation must be choreographed so that interference concentrates probability on useful outcomes before anyone measures.
+
+<Callout title="Superposition is not parallel answers">
+  A quantum computer does not simply try every answer and pick the right one. It manipulates amplitudes so that paths leading to wrong answers interfere destructively and paths leading to right answers interfere constructively. Designing that interference pattern is the whole art of quantum algorithms.
+</Callout>
+
+## Superposition, phase and interference
+
+Superposition is familiar from waves. Just as two ripples on a pond can add to a larger wave or cancel to flat water, quantum amplitudes have phases and can reinforce or cancel. A qubit in an equal superposition of 0 and 1 is not a bit whose value is merely unknown; its phase relationship between the two components is physically real and measurable through suitably chosen operations. Quantum algorithms exploit this by first creating superpositions over many candidate inputs, then applying operations that encode the problem into phases, then transforming the state so that phase differences become probability differences concentrated on the answer.
+
+This is also why quantum computing is not a faster version of classical computing in general. If a problem has no structure that interference can exploit, superposition alone buys nothing, and measuring yields a random candidate no better than guessing. The known quantum speedups all come from mathematical structure, such as periodicity in factoring or the geometry of search, that allows clever cancellation. Understanding this point separates realistic expectations from marketing.
+
+## Entanglement: correlations without classical analogue
+
+Entanglement is the property that makes multi-qubit states more than a collection of independent qubits. Two qubits are entangled when their joint state cannot be described by assigning a separate state to each one. The classic example is a pair prepared so that measuring both always gives the same result, either both 0 or both 1 with equal probability, even though neither qubit individually has a definite value beforehand. Experiments violating Bell inequalities have established that these correlations cannot be explained by hidden classical instructions carried by each particle. Einstein famously disliked the implication, but nature sides with quantum mechanics.
+
+For computation, entanglement is a resource. It allows operations on one qubit to affect the amplitudes of the whole register in ways no classical register can mimic, and it is necessary for any exponential quantum speedup. Entanglement is also fragile. Any interaction that leaks information about the qubits to the environment effectively measures them and destroys the delicate correlations, a process called decoherence. Building hardware that creates entanglement on demand while shielding qubits from the world is the central engineering challenge of the field.
+
+## Quantum gates and circuits
+
+Computation proceeds by applying quantum gates, reversible operations that transform qubit states. Single-qubit gates rotate a qubit's state, creating and adjusting superpositions and phases. Two-qubit gates, such as the controlled-NOT gate, create entanglement by flipping a target qubit conditional on the state of a control qubit. A small universal set of such gates suffices, in principle, to perform any quantum computation, just as a few classical logic gates suffice for all classical circuits, with one major difference: quantum gates must be reversible, so information cannot simply be erased mid-computation.
+
+A quantum circuit is a sequence of gates applied to an initial state, usually all qubits in |0⟩, followed by measurement. Unlike a classical program that runs once and prints an answer, a quantum circuit typically runs many times, called shots, because measurement outcomes are probabilistic. The distribution of outcomes over many shots reveals the answer, for example the most frequent bit string, or an estimated expectation value. Circuit depth, the number of sequential gate layers, is limited by how long qubits maintain coherence, so algorithm designers count gates the way classical programmers in the early decades counted memory.
+
+<Callout title="Measurement ends the computation">
+  Measuring a qubit forces it into 0 or 1 and destroys its superposition. Quantum algorithms therefore postpone measurement to the very end and shape amplitudes beforehand so that the single bit string obtained is likely to be useful. There is no peeking at intermediate answers.
+</Callout>
+
+## Decoherence and quantum error correction
+
+Real qubits are imperfect. Gate operations have small errors, qubits lose phase coherence in microseconds to seconds depending on the technology, and stray interactions flip states. A useful large computation might need billions of operations, so errors must be corrected faster than they accumulate. Quantum error correction encodes one logical qubit across many physical qubits in an entangled state, then repeatedly measures error syndromes, which reveal what went wrong without revealing the encoded data itself. The surface code is the leading scheme, arranging physical qubits on a grid and correcting errors through local checks.
+
+The overhead is sobering. Depending on physical error rates, a single logical qubit may require hundreds or thousands of physical qubits, so a machine running a large algorithm fault-tolerantly might need millions of physical qubits. Current devices have hundreds to a few thousand noisy physical qubits and no full fault tolerance, placing them in what researchers call the noisy intermediate-scale quantum era. Progress is measured not only in qubit counts but in error rates, coherence times, gate speeds, connectivity between qubits, and demonstrated logical qubits whose error rate improves as more physical qubits are added. Crossing the threshold where error correction demonstrably helps, and then scaling it, is the field's defining milestone.
+
+## The algorithms that matter
+
+Shor's algorithm, published in 1994, factors large integers in polynomial time on a fault-tolerant quantum computer, exponentially faster than the best known classical methods. Because widely used public-key cryptography, including RSA and elliptic-curve systems, rests on the hardness of factoring and related problems, a large fault-tolerant quantum computer would break it. That prospect motivates the migration to post-quantum cryptography, classical algorithms designed to resist quantum attacks, already being standardised and deployed. It does not mean today's noisy devices threaten encryption; factoring numbers of cryptographic size needs far more and far better qubits than exist.
+
+Grover's algorithm searches an unstructured space of N items in about the square root of N steps, a quadratic speedup. It is less dramatic than Shor's but broadly applicable, for example to brute-force search, which is why symmetric encryption keys are simply doubled in length to restore security margins. Quantum simulation, proposed by Richard Feynman, may be the most natural application of all: using a controllable quantum system to simulate molecules and materials whose behaviour classical computers struggle to compute. Accurate simulation could transform chemistry, catalysis, battery design and drug discovery, because the object being simulated is itself quantum mechanical. Other candidate areas include optimisation, machine learning and solving linear systems, though speedups there are narrower, more conditional, and still being scrutinised. The table below summarises the landscape.
+
+| Algorithm or approach | Problem | Speedup vs classical | Status |
+| --- | --- | --- | --- |
+| Shor's algorithm | Factoring, discrete logarithms | Exponential | Needs large fault-tolerant machine |
+| Grover's algorithm | Unstructured search | Quadratic | Needs fault tolerance for large instances |
+| Quantum simulation | Molecules and materials | Potentially exponential for some systems | Early experiments, promising direction |
+| Variational algorithms | Chemistry, optimisation heuristics | Unproven in general | Runs on today's noisy devices |
+| Quantum machine learning | Certain data and linear algebra tasks | Conditional, often narrow | Active research, caveats about data loading |
+
+## How quantum computers are built
+
+Several physical platforms compete. Superconducting qubits, used by IBM and Google, are tiny circuits cooled near absolute zero, offering fast gates but short coherence and demanding cryogenics. Trapped-ion systems hold individual atoms in electromagnetic traps and manipulate them with lasers, achieving excellent fidelity and connectivity at slower speeds. Neutral-atom systems arrange atoms with optical tweezers and have scaled rapidly, photonic approaches encode qubits in light, and silicon spin qubits aim to leverage semiconductor manufacturing. No platform has won yet. Access today is mostly through the cloud, using frameworks such as Qiskit, Cirq or PennyLane, with simulators for small circuits and queues for real hardware.
+
+## What quantum computers will not do
+
+A quantum computer is not a replacement for a classical computer and will not speed up word processing, web serving or most software; it is a specialised accelerator for problems with the right structure.
+
+Timelines deserve honesty. Fault-tolerant machines capable of running Shor's algorithm on cryptographic keys, or simulating industrially important molecules beyond classical reach, require error rates and scale well beyond current devices. Estimates range from years to decades and depend on engineering breakthroughs in error correction, cryogenics, control electronics and fabrication yield. Meanwhile the defensive side cannot wait, because encrypted data recorded today could be decrypted later, so migrating sensitive systems to post-quantum cryptography is prudent now regardless of the exact date. The sensible posture is to track logical-qubit progress, prepare cryptography, and experiment with simulation and optimisation where the physics fits.
+
+## Frequently asked questions
+
+### What is the difference between a bit and a qubit?
+
+A bit is always definitely 0 or 1. A qubit's state is a superposition described by amplitudes for 0 and 1, with a phase relationship between them, and measurement yields 0 or 1 with probabilities given by the squared amplitudes. Many qubits together are described by amplitudes for every combination of values, and gates transform those amplitudes so interference can favour correct answers.
+
+### Will quantum computers break all encryption?
+
+A large fault-tolerant quantum computer running Shor's algorithm would break RSA and elliptic-curve cryptography, which protect much of today's internet traffic. Symmetric encryption such as AES is only weakened, and longer keys restore its strength. Post-quantum cryptographic algorithms, running on ordinary computers, are being standardised and deployed precisely so systems can migrate before such machines exist.
+
+### Why are quantum computers so hard to build?
+
+Qubits decohere when they interact with their environment, losing the superposition and entanglement computation depends on, and every gate introduces small errors. Correcting those errors requires encoding each logical qubit across many physical qubits and measuring error syndromes continuously. Achieving low enough error rates, long coherence, fast control and large scale simultaneously is an extreme engineering challenge.
+
+### What problems are quantum computers actually good for?
+
+The strongest cases are simulating quantum systems such as molecules and materials, factoring and related number-theory problems via Shor's algorithm, and quadratic speedups for unstructured search via Grover's algorithm. Optimisation and machine-learning applications are being explored, but their advantages are less certain and often depend on assumptions about data access and error correction.
+
+### Can I use a quantum computer today?
+
+Yes, through cloud services offered by hardware providers and platforms, using open-source frameworks to write circuits and run them on simulators or real noisy devices. Today's machines are valuable for learning, research and algorithm development, but they are not yet fault-tolerant and do not outperform classical computers on practical production problems.
+
+## Conclusion
+
+Quantum computing works by choreographing interference. Qubits hold amplitudes rather than definite values, superposition and phase let those amplitudes reinforce or cancel, entanglement binds qubits into states no classical register can represent, and gates shape the whole system so that measurement at the end is likely to reveal a useful answer. The price of this power is fragility: decoherence and gate errors demand quantum error correction with large overhead, and today's noisy devices are research instruments rather than production machines. Where problems have the right mathematical structure, factoring, search and above all the simulation of nature itself, the potential speedups are profound enough to justify the effort and to require defensive changes in cryptography now. For everything else, classical computing remains supreme. The future is therefore not quantum instead of classical, but classical systems that occasionally call a quantum accelerator for the rare problems where physics offers a shortcut.
+
+## Continue reading
+
+Explore related guides: [How CPUs Work: Fetch, Decode, Execute and the Machinery of Speed](/MachineAcademy/posts/how-cpus-work-fetch-decode-execute/), [How Encryption Works: Symmetric and Asymmetric Cryptography Explained](/MachineAcademy/posts/how-encryption-works-symmetric-asymmetric/), [Neural Networks Explained From Scratch: Neurons, Weights and Learning](/MachineAcademy/posts/neural-networks-explained-from-scratch/).
+
+<ToolBox tools={['scientific-calculator', 'json-formatter', 'regex-tester', 'slug-generator', 'meta-tag-generator']} />

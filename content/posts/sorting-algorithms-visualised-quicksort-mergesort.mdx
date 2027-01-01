@@ -1,0 +1,99 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# Sorting Algorithms Visualised: Quicksort, Mergesort, Heapsort and Beyond
+
+Sorting is the most studied problem in computer science, and for good reason. Databases sort to answer queries, operating systems sort to schedule work, search engines sort to rank results, and almost every program that shows a list to a human sorts it first. Because the problem is so well defined — rearrange a collection so its elements appear in non-decreasing order — it became the laboratory in which algorithm design itself was developed. Divide and conquer, randomised algorithms, lower-bound proofs, cache-aware engineering, and the analysis of average versus worst cases all have classic sorting examples at their heart.
+
+This guide visualises the major sorting algorithms and explains when each one wins. It starts with the simple quadratic sorts that are still useful for tiny inputs, moves through mergesort, quicksort, and heapsort, examines the hybrid algorithms real standard libraries actually ship, and finishes with the non-comparison sorts that break the apparent speed limit by exploiting structure in the keys. Throughout, the emphasis is on seeing what each algorithm does to the data, because a clear mental picture predicts performance far better than a memorised table of complexities.
+
+## The vocabulary: comparisons, stability and extra space
+
+Most sorting algorithms order elements by comparing pairs of them, and three properties describe such an algorithm before any complexity figure. The first is time, usually expressed with Big O notation for the worst, average, and best cases. The second is extra space: an in-place sort rearranges the input using only a constant amount of additional memory, while others allocate auxiliary arrays. The third is stability. A stable sort preserves the original relative order of elements that compare equal, which matters enormously in practice: sort employees by department after sorting by name, and stability guarantees names remain alphabetical inside each department. An unstable sort may scramble equal elements arbitrarily, forcing callers to encode every tie-breaker into a single comparison.
+
+<Callout title="Stability is a feature, not a footnote">
+  Multi-key sorting, database query plans, and user interfaces that re-sort tables all rely on stability more often than textbooks admit. When in doubt, a stable sort is the safer default, which is one reason mergesort variants dominate library implementations.
+</Callout>
+
+## The quadratic sorts: bubble, selection and insertion
+
+Bubble sort repeatedly scans the array, swapping adjacent elements that are out of order, so the largest remaining value bubbles to the end on each pass. It is simple to explain and almost never the right choice: it performs roughly n squared over two comparisons and a similar number of swaps, and its only virtues are stability and the ability to detect an already sorted array in one pass. Selection sort scans the unsorted region for the minimum and swaps it into place, making few swaps but always the same quadratic number of comparisons, and it is not stable in its classic form.
+
+Insertion sort is the interesting member of the family. It grows a sorted prefix one element at a time, shifting larger elements right to open a gap for each new value, exactly as people sort a hand of cards. On random data it is quadratic, but on nearly sorted data it approaches linear time, because each element moves only a short distance. It is stable, in-place, has tiny constant factors, and excels on small arrays where fancier algorithms drown in overhead. That combination earns insertion sort a permanent place inside production hybrid sorts, which switch to it for small subarrays. The lesson generalises: asymptotic complexity describes growth, not speed at the sizes you actually have, and adaptive behaviour on partially ordered input is often worth more than a better worst case.
+
+## Mergesort: divide, sort, merge
+
+Mergesort splits the array in half, recursively sorts each half, and merges the two sorted halves by repeatedly taking the smaller front element, like merging two sorted piles of cards into one. The recursion bottoms out at single elements, which are trivially sorted. Because each level of recursion processes every element once during merging, and there are logarithmically many levels, the running time is Theta of n log n in every case — best, average, and worst. There are no bad inputs, no pivot luck, and no quadratic surprises.
+
+The price is space and memory traffic. The classic implementation needs an auxiliary array of size n, and it copies elements back and forth at every level, which is gentle on comparisons but heavy on memory bandwidth. In exchange, mergesort is stable, predictable, and beautifully suited to external sorting, where data lives on disk and sequential access dominates: sort chunks that fit in memory, write them as sorted runs, then merge the runs in streaming passes. It also parallelises naturally, since the two halves are independent, and it adapts well to linked lists, where merging needs no extra array at all. When a standard library promises a stable sort, some descendant of mergesort is almost always doing the work.
+
+## Quicksort: partition around a pivot
+
+Quicksort inverts mergesort's strategy. Instead of splitting by position and doing work while combining, it splits by value and does the work up front. Choose a pivot element, partition the array so everything smaller than the pivot sits to its left and everything larger to its right, place the pivot in its final position, and recurse on both sides. The partition step is a single linear scan with two pointers moving inward, swapping misplaced elements, and it is extremely cache-friendly because it streams through memory once and then works on smaller, hotter subarrays.
+
+Everything depends on pivot quality. Balanced partitions give n log n behaviour with small constants, which is why quicksort is typically the fastest comparison sort on random data in memory. Degenerate partitions, where the pivot is always the smallest or largest element, degrade to quadratic time and deep recursion. Choosing the first element as pivot is therefore dangerous on already sorted input, a case real data produces constantly. Median-of-three sampling, randomised pivots, and introsort's depth limit, which falls back to heapsort when recursion runs too deep, are the standard defences. Quicksort is not stable in its classic in-place form, and equal elements need care: three-way partitioning, which groups elements equal to the pivot in the middle, turns inputs with many duplicates from a worst case into a best case.
+
+<Callout title="Why quicksort feels faster than mergesort">
+  Both are n log n on average, but quicksort partitions in place with sequential memory access and minimal copying, while mergesort moves every element through an auxiliary buffer at each level. Constants and cache behaviour, not complexity class, decide most real races.
+</Callout>
+
+## Heapsort: a priority queue in disguise
+
+Heapsort builds a binary max-heap inside the array itself, an arrangement where every parent is at least as large as its children, so the maximum sits at index zero. It then repeatedly swaps that maximum to the end of the shrinking unsorted region and restores the heap property by sifting the new root down. Building the heap takes linear time, each of the n extractions costs logarithmic time, and the total is Theta of n log n in the worst case with only constant extra space — a combination neither mergesort nor quicksort offers.
+
+The catch is constant factors and cache behaviour. Sifting jumps around the array following parent-child links that stride further apart near the leaves, so heapsort touches memory in a pattern modern caches dislike, and it is not stable. It rarely wins a straight race, yet it remains valuable as a guarantee: introsort uses it as the fallback that caps quicksort's worst case, and heap-based selection solves top-k problems, streaming medians, and scheduling queues. Understanding heapsort is really understanding the heap data structure, one of the most useful structures in all of programming.
+
+## The comparison lower bound, and breaking it
+
+A famous result limits every comparison-based sort: sorting n distinct elements requires at least on the order of n log n comparisons in the worst case. The proof is elegant. A comparison sort is a decision tree, each comparison branches two ways, and the tree must have at least n factorial leaves, one per possible ordering. A binary tree with that many leaves has depth at least log base two of n factorial, which grows as n log n. Mergesort, heapsort, and average-case quicksort are therefore asymptotically optimal among comparison sorts; no cleverness with comparisons alone can do better.
+
+Non-comparison sorts escape by using the values themselves as addresses. Counting sort tallies how many times each key occurs and reconstructs the sorted output in linear time, ideal when keys come from a small range. Radix sort sorts digit by digit, least significant first, using a stable counting sort per digit, achieving linear time for fixed-width integers and strings; it powers high-performance database and graphics code. Bucket sort distributes values into buckets by range and sorts each bucket, shining when input is roughly uniform. These algorithms trade generality for speed: they need keys with exploitable structure, extra memory proportional to the key range or input size, and care with stability, but where they apply they are dramatically faster than any comparison sort.
+
+| Algorithm | Average time | Worst time | Extra space | Stable | Best use |
+| --- | --- | --- | --- | --- | --- |
+| Insertion sort | O(n²) | O(n²) | O(1) | Yes | Tiny or nearly sorted inputs |
+| Mergesort | O(n log n) | O(n log n) | O(n) | Yes | Stable library sorts, external data |
+| Quicksort | O(n log n) | O(n²) | O(log n) stack | No | Fast in-memory sorting |
+| Heapsort | O(n log n) | O(n log n) | O(1) | No | Worst-case guarantee, priority queues |
+| Timsort | O(n log n) | O(n log n) | O(n) | Yes | Real-world partially ordered data |
+| Radix sort | O(nk) | O(nk) | O(n + range) | Yes | Integer and fixed-width keys |
+
+## What standard libraries actually ship
+
+Real libraries ship hybrids engineered around observed data. Timsort, used by Python and Java for objects, detects naturally occurring sorted runs in the input, extends short runs with insertion sort, and merges runs in a carefully balanced order, achieving linear time on already sorted or reverse-sorted data while keeping the n log n worst case and stability. Introsort, used in C++ for primitive types, runs quicksort with a recursion-depth budget and switches to heapsort if the budget is exhausted, then finishes small partitions with insertion sort, guaranteeing n log n worst-case behaviour without giving up quicksort's speed. Pattern-defeating quicksort, adopted by several newer libraries, detects patterns such as many duplicates or existing order and adapts its partitioning accordingly.
+
+## Choosing a sort in practice
+
+A practical decision process is short. Default to the language's built-in sort and spend effort on a correct, cheap comparison function, because comparators that allocate, parse, or hit the network dominate runtime far more often than algorithm choice. Require stability when sorting by successive keys or preserving input order for equal elements, and pick the stable library variant. Consider radix or counting sort when keys are integers in a bounded range and profiling shows sorting is the bottleneck. Reach for external mergesort when data exceeds memory, and for heap-based selection when only the top few elements are needed, since fully sorting a million rows to display ten is waste that a bounded heap avoids in linearithmic time with tiny memory. Finally, test with realistic data, including sorted, reverse-sorted, and duplicate-heavy inputs, because those are precisely the cases where naive quicksort implementations fall over.
+
+## Frequently asked questions
+
+### Which sorting algorithm is fastest?
+
+For general in-memory data, the hybrid in your standard library — Timsort, introsort, or pattern-defeating quicksort — is fastest in practice. Among textbook algorithms, quicksort usually wins on random data, mergesort wins when stability or predictability matters, and radix sort wins for suitable integer keys.
+
+### Why is quicksort O(n²) in the worst case?
+
+When every pivot is the smallest or largest remaining element, partitions shrink the problem by only one element at a time, producing n levels of linear work. Randomised or median-of-three pivots and introsort's heapsort fallback make this vanishingly unlikely or impossible in production implementations.
+
+### What does stable sort mean, with an example?
+
+A stable sort keeps equal elements in their original relative order. If a list of orders is sorted by date and then stably by customer, orders from the same customer remain in date order. With an unstable sort that secondary order could be scrambled.
+
+### Can any sort beat O(n log n)?
+
+No comparison-based sort can, by the decision-tree lower bound. Counting, radix, and bucket sorts beat it by using key values directly rather than only comparing them, at the cost of extra memory and restrictions on the key type and range.
+
+### Should I ever write my own sort?
+
+Rarely for general data, because library sorts are heavily optimised and battle-tested. Writing your own makes sense for learning, for specialised keys such as fixed-width integers where radix sort applies, for external sorting, or when profiling proves the library sort is the bottleneck.
+
+## Conclusion
+
+Sorting algorithms form a compact tour of algorithm design. Insertion sort shows the power of adaptivity on small and nearly ordered inputs. Mergesort trades memory for stability and an unconditional n log n guarantee, and scales from linked lists to disk. Quicksort trades that guarantee for cache-friendly speed, tamed in practice by careful pivot choices and hybrid fallbacks. Heapsort combines an in-place layout with a worst-case bound and introduces the heap, while counting and radix sorts step outside the comparison model entirely to achieve linear time on structured keys. Modern libraries blend these ideas into adaptive hybrids tuned for real data. Visualise the bars, respect stability and input distribution, default to the library, and you will sort both correctly and fast.
+
+## Continue reading
+
+Explore related guides: [Algorithms and Big O Notation Explained](/MachineAcademy/posts/algorithms-and-big-o-notation-explained/), [Data Structures Every Developer Should Master](/MachineAcademy/posts/data-structures-every-developer-should-master/), [Recursion and Dynamic Programming, Visualised: Thinking in Subproblems](/MachineAcademy/posts/recursion-and-dynamic-programming-visualised/).
+
+<ToolBox tools={['json-formatter', 'regex-tester', 'text-diff', 'word-counter', 'case-converter']} />

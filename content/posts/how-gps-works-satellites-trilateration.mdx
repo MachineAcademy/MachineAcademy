@@ -1,0 +1,104 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How GPS Works: Satellites, Atomic Clocks and Trilateration
+
+The Global Positioning System feels almost magical. A phone with no mobile signal can still show a blue dot on a map, a watch can record a run through a forest, and an aircraft can cross an ocean knowing its position to within metres. Yet GPS is not magic and it is not a two-way conversation. Your receiver never transmits anything to the satellites. It simply listens to extremely faint timing signals broadcast from orbit, measures how long those signals took to arrive, and turns timing into geometry. Every position fix is, at heart, a calculation about the speed of light.
+
+This guide explains how GPS really works. It covers the satellite constellation and its ground control segment, the coded signals each satellite broadcasts, why atomic clocks and Einstein's relativity are essential rather than decorative, how trilateration converts distances into latitude, longitude, altitude and time, and the many error sources that receivers must correct. It also looks at the other global navigation systems that now share the sky, the augmentation techniques that push accuracy from metres to centimetres, and the limits and vulnerabilities every engineer and informed user should understand.
+
+## A system of three segments
+
+GPS is usually described as three segments working together. The space segment is the constellation of satellites in medium Earth orbit, roughly 20,200 kilometres above the surface, each circling the planet about twice a day. The constellation is arranged in six orbital planes so that, from almost anywhere on Earth with a clear view of the sky, at least four satellites are visible and usually many more. Each satellite carries solar panels, batteries, radio transmitters, and, most importantly, several atomic clocks. Ground stations track the satellites and upload orbit and clock corrections, while receivers in phones, aircraft, ships and timing systems form the user segment.
+
+<Callout title="Your receiver only listens">
+  GPS is a one-way broadcast system. Satellites transmit, receivers listen, and no signal travels back up. That is why GPS works for unlimited users at once, why it works without a subscription or a mobile network, and why a pure GPS receiver cannot be tracked by the satellites themselves.
+</Callout>
+
+## What each satellite broadcasts
+
+Each GPS satellite continuously broadcasts radio signals on microwave carrier frequencies, principally L1 at 1575.42 megahertz and L2 at 1227.60 megahertz, with a newer L5 signal at 1176.45 megahertz on modern satellites. Modulated onto those carriers are two kinds of information. The first is a ranging code, a precisely structured pseudo-random sequence unique to each satellite. The second is a navigation message containing the satellite's ephemeris, its clock correction, health information, and almanac data describing the approximate orbits of the whole constellation.
+
+The ranging code is the key to measuring distance. Because the receiver knows the exact code pattern each satellite transmits, and knows the schedule on which it repeats, it can compare the incoming pattern with its own locally generated copy. The offset between the two reveals when the signal left the satellite. The civilian C/A code on L1 repeats every millisecond and is short enough for receivers to acquire quickly, while the encrypted military P(Y) code is far longer and more resistant to interference and spoofing. Modernised civilian signals such as L1C, L2C and L5 add better structure, more power, and improved resistance to multipath, the reflection problem discussed later.
+
+## Atomic clocks and the speed of light
+
+Distance from a satellite equals the speed of light multiplied by the signal travel time. Light travels about 300,000 kilometres per second, so a timing error of just one microsecond corresponds to a distance error of about 300 metres. A timing error of one nanosecond corresponds to about 30 centimetres. This arithmetic explains the entire engineering of GPS: positioning is timing, and timing must be extraordinarily precise.
+
+That is why each satellite carries atomic clocks, based on caesium or rubidium atoms whose natural oscillations provide a stable frequency reference. These clocks are accurate to within a few nanoseconds over a day. Even so, they are not perfect, and the control segment continually measures and broadcasts corrections for their remaining drift. The receiver, by contrast, contains only an inexpensive quartz oscillator, far too inaccurate to measure travel times directly against satellite time. The clever solution, explained in the next section, is to treat the receiver's clock error as one more unknown to be solved rather than a quantity that must be known in advance.
+
+Relativity is not optional in this system. A clock in orbit moves fast relative to the ground, which by special relativity makes it tick slightly slower, while its weaker gravitational field makes it tick slightly faster by general relativity. The gravitational effect wins, and uncorrected satellite clocks would gain roughly 38 microseconds per day relative to ground clocks, which would translate into position errors growing by kilometres each day. Engineers therefore offset the satellite clock frequencies before launch so that, once in orbit, they tick at the correct rate as seen from Earth, and the receiver applies smaller periodic corrections as well. GPS is one of the most everyday demonstrations that Einstein's theories describe the real world.
+
+<Callout title="Position is a timing problem">
+  Because signals travel at the speed of light, nanoseconds are the currency of GPS. One nanosecond of timing error is about 30 centimetres of distance error, which is why satellites carry atomic clocks and why relativity corrections are built into the system rather than added as an afterthought.
+</Callout>
+
+## Trilateration: from distances to a position
+
+With travel times measured to several satellites, the receiver knows its distance from each one. Geometrically, a known distance from a single satellite places the receiver somewhere on a sphere centred on that satellite. A second distance narrows the position to the circle where two spheres intersect. A third distance generally narrows it to two points, one of which is usually far from Earth and can be discarded. This process is called trilateration, because it uses distances, rather than the angles used in triangulation.
+
+In practice the measured distances are called pseudoranges, because they are contaminated by the receiver's clock error. If the receiver clock is off by even a millisecond, every pseudorange is off by about 300 kilometres, all by the same amount. The receiver therefore solves for four unknowns at once: its three spatial coordinates and its clock bias. That is why a minimum of four satellites is required for a three-dimensional fix. Three satellites can yield a two-dimensional position if altitude is assumed or held fixed, but four is the standard requirement, and more satellites improve accuracy and allow the receiver to detect a faulty measurement.
+
+The mathematics is a system of equations, one per satellite, relating the unknown position and clock bias to the known satellite positions and measured pseudoranges. Receivers solve it iteratively, starting from an initial guess and refining with least-squares methods until the solution converges, repeating the process every second or faster. The geometry of the visible satellites matters as much as their number. Satellites spread widely across the sky constrain the position strongly, while satellites clustered in one direction leave the position poorly determined along the perpendicular axis. This effect is quantified as dilution of precision, and good receivers and mission planners pay attention to it, especially in urban canyons, valleys and forests where buildings and terrain block much of the sky.
+
+## Where the errors come from
+
+A raw GPS position is typically accurate to a few metres, and that figure is the residue of several error sources, each partly corrected. Satellite clock errors and orbit errors remain after broadcast corrections, contributing a metre or so. The signal slows as it passes through the ionosphere, the electrically charged upper atmosphere, and the delay varies with solar activity, time of day and signal frequency. Because the delay is frequency-dependent, dual-frequency receivers can measure it directly by comparing L1 and L2 arrivals and remove most of it, while single-frequency receivers apply a broadcast model that removes only part. The lower atmosphere, the troposphere, adds a smaller delay depending on pressure, temperature and humidity, modelled from the satellite's elevation angle.
+
+| Error source | Typical size before correction | Main mitigation |
+| --- | --- | --- |
+| Satellite clock error | Metres to tens of metres | Atomic clocks plus broadcast clock corrections |
+| Satellite orbit error | Metres | Precise ephemeris from the control segment |
+| Ionospheric delay | Several metres, worse at solar maximum | Dual-frequency measurement or broadcast model |
+| Tropospheric delay | Up to about 2.5 metres at low elevation | Elevation-based atmospheric models |
+| Multipath reflection | Centimetres to tens of metres in cities | Antenna design, signal processing, modern signals |
+| Receiver clock error | Hundreds of kilometres if ignored | Solved as the fourth unknown using four satellites |
+| Relativity effects | Kilometres per day if ignored | Clock frequency offset and receiver corrections |
+
+## Getting from metres to centimetres
+
+Many applications need better than a few metres. Surveyors, construction machinery, precision agriculture and autonomous systems use augmentation techniques. Satellite-based augmentation systems, such as WAAS in North America and EGNOS in Europe, broadcast corrections and integrity warnings from geostationary satellites, improving accuracy to around a metre and, just as importantly, warning aviation users promptly if a signal should not be trusted.
+
+## GPS is no longer alone
+
+GPS was the first global system, but receivers today usually listen to several constellations at once, collectively called GNSS: Russia operates GLONASS, the European Union operates Galileo, and China operates BeiDou, with regional systems from India and Japan. A modern phone may track dozens of satellites across four constellations, giving faster fixes, better geometry in obstructed places, and resilience if one system has a problem. Galileo also offers a free high-accuracy service and an authenticated signal that helps receivers verify navigation data and resist spoofing.
+
+## Assisted GPS and the phone in your pocket
+
+A standalone receiver starting cold must search for satellites and download ephemeris data at a low rate before computing a position, which can take thirty seconds or more. Phones avoid this with assisted GPS, downloading approximate satellite positions and clock data over the mobile network or Wi-Fi so the receiver can acquire faint signals quickly, even indoors. Wi-Fi positioning, cell-tower estimates, barometers and motion sensors are fused with satellite measurements, which is why a phone can keep showing a plausible position where no satellite signal reaches.
+
+## Limits, interference and spoofing
+
+GPS signals arriving at Earth are extremely weak, far below the thermal noise floor, recovered only because the receiver knows the code pattern to correlate against. That weakness makes the system vulnerable. A small jammer can deny service over a wide area, which is why jamming is illegal in most countries and why aviation and maritime regulators monitor interference closely. Spoofing is subtler: a transmitter broadcasts fake satellite signals that lead a receiver to compute a false position or time. Defences include authenticated signals, consistency checks across constellations, inertial sensors that notice impossible jumps, and, for critical infrastructure, alternative timing sources.
+
+## Frequently asked questions
+
+### Why does a GPS receiver need four satellites instead of three?
+
+Because it must solve for four unknowns: latitude, longitude, altitude, and its own clock error. The receiver's quartz clock is far too inaccurate to measure signal travel times directly, so its bias is computed as part of the solution. Three satellites can give a two-dimensional fix if altitude is assumed, but four is the minimum for a full position and time solution.
+
+### Does GPS use the internet or mobile network to find my location?
+
+No. Pure GPS works anywhere with a view of the sky, with no network at all, because the receiver only listens to satellite broadcasts. Phones additionally use assisted GPS, downloading satellite data over the network to get a faster first fix, and they fuse Wi-Fi, cell and sensor data to help indoors, but none of that is required for the satellite fix itself.
+
+### How accurate is GPS on a typical phone?
+
+In open sky, a modern multi-constellation phone typically achieves accuracy within about three to five metres, sometimes better with dual-frequency signals. Between tall buildings or under dense tree cover, multipath and blocked satellites can degrade this to tens of metres. Professional techniques such as RTK reach centimetres, but they need correction data and specialised receivers.
+
+### Why does GPS need Einstein's relativity?
+
+Satellite clocks in orbit tick at a different rate from ground clocks because of both their speed and their weaker gravity, gaining about 38 microseconds per day if uncorrected. At the speed of light, that timing drift would cause position errors growing by kilometres daily. The satellite clocks are offset before launch and receivers apply further corrections, so relativity is built into every fix.
+
+### Can GPS be jammed or spoofed?
+
+Yes. The signals are very weak by the time they reach Earth, so a modest jammer can block them locally, and a spoofer can broadcast counterfeit signals that produce a false position. Countermeasures include authenticated signals such as Galileo's, cross-checks between constellations, inertial sensors, and backup timing and navigation sources for critical systems.
+
+## Conclusion
+
+GPS turns timing into position with extraordinary economy. Satellites in medium Earth orbit, carrying atomic clocks corrected for relativity, broadcast coded signals and precise descriptions of their own orbits. A receiver measures how long those signals took to arrive, converts travel times into pseudoranges, and solves simultaneously for its three coordinates and its clock error through trilateration. The remaining errors, from the ionosphere, the troposphere, multipath reflections and imperfect orbits, are modelled, measured or corrected away, with augmentation systems pushing accuracy from metres to centimetres where applications demand it. Joined today by Galileo, GLONASS and BeiDou, and assisted in phones by network data and sensor fusion, satellite navigation has become a quiet global utility. Understanding that it is fundamentally a system of clocks and light-speed geometry makes both its power and its limits clear: give a receiver a clear sky and four good signals, and it can tell you where on Earth you are.
+
+## Continue reading
+
+Explore related guides: [How the Internet Actually Works: From DNS to TCP/IP](/MachineAcademy/posts/how-the-internet-actually-works/), [Algorithms and Big O Notation, Explained Properly](/MachineAcademy/posts/algorithms-and-big-o-notation-explained/), [How Computer Vision Works: From Pixels to Understanding](/MachineAcademy/posts/how-computer-vision-works/).
+
+<ToolBox tools={['ip-lookup', 'what-is-my-ip', 'scientific-calculator', 'data-size-converter', 'countdown-timer']} />

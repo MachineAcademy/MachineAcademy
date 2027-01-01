@@ -1,0 +1,107 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Email Works: SMTP, IMAP, DNS Records and Spam Filtering
+
+Email is older than the web, older than most of the companies that now run it, and still the default identity layer of the internet. Password resets, receipts, contracts, and account recovery all flow through a system designed in an era of trusting university servers. That a message typed on a phone in one country can appear seconds later in an inbox on another continent, passing through servers run by organisations that have never met, is a quiet triumph of open protocols. It is also why email attracts so much abuse: a system built to accept mail from strangers must work constantly to distinguish the messages you want from the flood you do not.
+
+This guide explains how email actually works end to end. It follows a message from composition through SMTP submission and relay, explains how DNS records direct and authenticate mail, contrasts IMAP, POP3, and webmail access, and examines the layered defences, from SPF, DKIM, and DMARC to content filtering and reputation systems, that keep modern inboxes usable. It closes with the practical habits that protect accounts, because the inbox is only as safe as the login guarding it.
+
+## The anatomy of a message
+
+An email message has two parts that users often confuse: the envelope and the content. The envelope, exchanged between servers during delivery, names the sender and recipients for routing purposes, much like the addresses written on a paper envelope. The content consists of headers and a body. Headers include familiar fields such as From, To, Subject, and Date, plus a Message-ID that uniquely identifies the message, threading references, and a chain of Received stamps added by each server that handled it. Those Received headers form an audit trail that administrators and filters use to reconstruct a message's path.
+
+The body is structured by MIME, the standard that lets email carry more than plain ASCII text. A MIME message can contain a plain-text version and an HTML version of the same content, inline images, and attachments encoded in base64, each part labelled with its content type. This design is why a single message can render as a rich newsletter in one client and as clean text in another, and why attachment size limits exist: base64 inflates binary data by roughly a third, and every relay along the path must store and forward the whole package.
+
+## Sending: submission and SMTP relay
+
+When you press send, your mail client or webmail service submits the message to your provider's outgoing server, usually over port 587 with authentication and TLS encryption. Authentication matters: it proves you are entitled to send as that account, and it lets the provider apply rate limits and accountability that anonymous sending would make impossible. From there, the provider's mail transfer agent takes responsibility for delivery.
+
+Delivery between servers uses SMTP, the Simple Mail Transfer Protocol, a text-based conversation dating to 1982. The sending server looks up the recipient domain's MX records in DNS, connects to one of the listed mail exchangers on port 25, greets it, states the envelope sender and recipients, and transmits the message. The receiving server can accept, reject, or temporarily defer at each step. If delivery fails because a server is unreachable, the sender queues the message and retries with increasing delays, which is why email is described as store-and-forward: it tolerates outages by waiting, sometimes for days, before giving up and notifying the sender.
+
+That resilience is a feature, not a bug. Unlike a chat message that fails instantly when a peer is offline, email assumes recipients and servers come and go. The trade-off is that delivery guarantees are soft. A server accepting a message promises to try, not to succeed, and silent loss, while rare among reputable providers, is possible when misconfigured systems accept mail they later discard. Modern SMTP is usually wrapped in TLS via STARTTLS, so server-to-server hops are encrypted opportunistically, though the historical design means encryption is negotiated rather than assumed.
+
+<Callout title="Email is store-and-forward, not instant messaging">
+  Every server that accepts a message takes responsibility for passing it onward or reporting failure. Queues, retries, and delays are built into the design, which is why email survives outages that would break real-time systems.
+</Callout>
+
+## DNS: the directory and the identity card
+
+DNS does far more for email than find servers. MX records name the hosts that accept mail for a domain, with preference numbers providing fallback order. Beyond routing, three authentication standards publish policy in DNS TXT records, turning the directory into an identity card that receivers can check.
+
+SPF, the Sender Policy Framework, lists which servers are authorised to send mail for a domain. A receiver compares the connecting server's address against that list and can reject or distrust mail from unauthorised sources. DKIM, DomainKeys Identified Mail, takes a cryptographic approach: the sending domain signs selected headers and the body with a private key, and receivers fetch the matching public key from DNS to verify the signature, proving the message was authorised by the domain and not altered in transit. DMARC builds on both, letting a domain owner declare what receivers should do when SPF and DKIM checks fail or do not align with the visible From domain, and requesting aggregate reports about who is sending mail claiming to be them.
+
+Together these standards attack spoofing, the forgery of sender identity that underpins much phishing and fraud. They do not encrypt content, and they do not prove a message is honest, only that it genuinely came from the domain it claims. That distinction matters: a correctly authenticated message can still be a scam sent from a lookalike domain, which is why authentication is one layer among many. Newer standards such as MTA-STS push server-to-server encryption from opportunistic toward enforced.
+
+## Receiving: IMAP, POP3, and webmail
+
+Once delivered, mail waits on the recipient provider's servers until a client asks for it. IMAP, the Internet Message Access Protocol, is the modern default: messages, folders, flags, and read states live on the server, and phones, laptops, and webmail all synchronise views of the same mailbox. Searching can happen server-side across years of mail, and losing a device loses nothing. POP3, its older sibling, was designed to download messages to a single computer and often delete them from the server, a model from the era of scarce storage and one machine per person. It survives in niche uses but fits multi-device life poorly.
+
+Webmail is simply a client in the browser, speaking to the provider's own systems rather than IMAP, though the mailbox underneath is the same. Push notifications on phones are typically delivered through platform notification services rather than persistent IMAP connections, conserving battery while keeping the illusion of instant arrival.
+
+## Spam filtering: layers of judgement
+
+Unsolicited bulk mail and malicious messages would overwhelm inboxes without filtering, and no single test separates wanted from unwanted mail reliably. Receivers therefore combine signals in layers. Connection-level checks examine the sending server's reputation, whether its address appears on blocklists, whether reverse DNS is sane, and whether it behaves like a legitimate mail server or a compromised home computer. Authentication checks evaluate SPF, DKIM, and DMARC results. Rate and volume analysis spots sudden bursts characteristic of abuse. Only then does content analysis read the message itself.
+
+Content filters have evolved from keyword lists to statistical and machine-learning classifiers trained on enormous corpora of spam and legitimate mail. Bayesian filtering estimates the probability that a message is spam from the words and features it contains, learning from user corrections. Modern systems add URL reputation, checking links against databases of known phishing and malware sites, attachment detonation in sandboxes, image analysis, and signals about sender-recipient relationships, such as whether you have ever replied to this sender. Each message receives a score, and thresholds decide between inbox, spam folder, and outright rejection. Greylisting, which temporarily defers mail from unknown senders on the theory that legitimate servers retry and spam software often does not, illustrates the cat-and-mouse creativity of the field.
+
+<Callout title="Your spam button trains the filter">
+  Marking messages as spam, and rescuing false positives from the spam folder, feeds labelled examples back into the provider's classifiers. Those two clicks genuinely improve filtering for you and, in aggregate, for everyone.
+</Callout>
+
+False positives, legitimate mail filed as spam, are the cost of aggressive filtering, and providers tune thresholds to keep them rare because a missed invoice or job offer damages trust more than an occasional junk message. Senders who want reliable delivery must earn it: authenticate properly, keep lists clean, honour unsubscribes, avoid deceptive subject lines, and warm up new sending infrastructure gradually. Deliverability is thus a reputation economy layered on top of open protocols, where the technical ability to send is universal but the privilege of reaching the inbox is earned.
+
+## Security threats and how they exploit email
+
+Email's openness makes it the primary delivery vehicle for attacks. Phishing messages impersonate trusted organisations to harvest credentials, and spear phishing tailors the lure to a specific victim using researched details. Business email compromise goes further, impersonating executives or suppliers to redirect payments, often with no malware or suspicious link at all, just a convincing request. Malicious attachments and links deliver ransomware and credential stealers. Authentication standards blunt exact-domain spoofing, but attackers adapt with lookalike domains, compromised legitimate accounts, and display-name tricks that exploit how clients show sender names more prominently than addresses.
+
+Defence is correspondingly layered. Providers scan attachments, rewrite and check links at click time, flag external senders, and warn about first-time contacts. Organisations add gateway filtering, DMARC enforcement for their own domains, and training that teaches verification through a second channel for unusual requests, especially anything involving payments, gift cards, or credential entry. Individuals protect the account itself, because a compromised mailbox enables password resets across the internet: a unique strong password, multi-factor authentication, and recovery options kept current are the highest-value steps. Our guides to phishing defence and cybersecurity fundamentals develop these habits in detail.
+
+| Component | Role | Key standards | What breaks without it |
+| --- | --- | --- | --- |
+| Submission | Client hands mail to provider | Port 587, authentication, TLS | Anonymous abuse, no accountability |
+| Relay | Servers pass mail onward | SMTP, queues and retries | No tolerance for outages |
+| Routing | Find recipient servers | DNS MX records | Mail cannot locate domains |
+| Authentication | Prove sender domain | SPF, DKIM, DMARC | Easy spoofing and impersonation |
+| Access | Read and organise mail | IMAP, POP3, webmail | No multi-device synchronisation |
+| Filtering | Judge wanted vs unwanted | Reputation, classifiers, URL checks | Inboxes drowned in spam |
+
+## Privacy: what email does and does not protect
+
+Standard email encrypts transport between hops with TLS, but messages rest readable on providers' servers and pass through systems that can scan them for spam and malware. That scanning is precisely what makes filtering possible, and it means ordinary email should be treated like a postcard handled by trusted intermediaries rather than a sealed letter. End-to-end encrypted email exists through OpenPGP and S/MIME, where only the recipient's key can decrypt content, but key management complexity has kept it niche, and metadata such as sender, recipient, and timing remains visible. For most people, the practical privacy steps are choosing a reputable provider, enabling account security, and moving truly sensitive conversations to tools designed for end-to-end encryption.
+
+## Running your own mail server
+
+It is technically possible to run email for your own domain on a small server, and doing so teaches the whole stack quickly: DNS records, TLS certificates, queue management, and filtering. The hard part is not receiving mail but being trusted when sending. Residential addresses are widely blocklisted, new servers have no reputation, and a single misconfiguration can land a domain in spam folders for months. Many who self-host therefore relay outbound mail through a reputable service while keeping inbound control, a hybrid that captures most of the learning with far less deliverability pain. For organisations, the calculation usually favours hosted providers whose entire business is reputation, filtering, and uptime.
+
+## Frequently asked questions
+
+### Why did my email land in the spam folder?
+
+Receivers score messages on sender reputation, authentication results, content, links, and recipient engagement. Missing SPF, DKIM, or DMARC records, sudden volume changes, or spam-like content can push a legitimate message over the threshold. Asking recipients to mark it as not spam helps retrain the filter.
+
+### What is the difference between IMAP and POP3?
+
+IMAP keeps mail on the server and synchronises folders and read states across all your devices. POP3 downloads mail to one device, traditionally removing it from the server. For phones, laptops, and webmail used together, IMAP is the appropriate choice.
+
+### Do SPF, DKIM, and DMARC stop phishing?
+
+They stop exact-domain spoofing by letting receivers verify that mail claiming to be from a domain was authorised by it. Attackers respond with lookalike domains and compromised accounts, so authentication must be combined with filtering, warnings, and user verification habits.
+
+### Why can email be delayed for hours?
+
+Store-and-forward design means sending servers queue and retry when receivers are unreachable or deferring mail, for example during greylisting or overload. Delays usually resolve on their own; persistent failures eventually produce a bounce message explaining the problem.
+
+### Is email encrypted?
+
+Usually in transit between servers and between you and your provider, thanks to TLS, but not end to end by default. Providers can read stored mail, which enables spam filtering and search. OpenPGP and S/MIME add end-to-end encryption at the cost of complexity.
+
+## Conclusion
+
+Email endures because open standards let anyone exchange messages with anyone, and its machinery reflects decades of adaptation. MIME structures rich content, authenticated submission and SMTP relay move it with store-and-forward resilience, and DNS both routes mail through MX records and vouches for senders through SPF, DKIM, and DMARC. IMAP keeps mailboxes synchronised across devices, while layered filtering, from connection reputation to machine-learning content classifiers, separates the wanted from the flood. The same openness invites phishing and fraud, so authentication, provider defences, and account security must work together. Understand those layers and the humble inbox stops looking simple: it is a global, federated system balancing openness against abuse, still carrying the internet's most important messages every day.
+
+## Continue reading
+
+Explore related guides: [How DNS Works: The Internet's Phone Book, Step by Step](/MachineAcademy/posts/how-dns-works-explained/), [How Phishing Works and How to Stop It: A Complete Defence Guide](/MachineAcademy/posts/how-phishing-works-and-how-to-stop-it/), [Cybersecurity Fundamentals: A Complete Guide for Everyone](/MachineAcademy/posts/cybersecurity-fundamentals-complete-guide/).
+
+<ToolBox tools={['dns-lookup', 'ssl-checker', 'password-strength-checker', 'text-diff', 'word-counter']} />

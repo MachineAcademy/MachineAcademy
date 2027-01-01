@@ -1,0 +1,101 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How HTTPS and TLS Work: Certificates, Handshakes and Encryption
+
+Every time a browser shows a padlock beside an address, a remarkable amount of cryptography has already happened in a fraction of a second. Before a single word of a web page, a password, or a payment detail crosses the network, the browser and the server have agreed on who the server is, chosen secret keys that no eavesdropper can reconstruct, and set up an encrypted channel that detects any tampering in transit. That machinery is HTTPS, which is simply the familiar Hypertext Transfer Protocol running inside a Transport Layer Security connection, universally shortened to TLS.
+
+This guide explains how HTTPS and TLS actually work. It covers the three guarantees TLS provides, how digital certificates and certificate authorities establish identity, how the TLS 1.3 handshake negotiates keys in a single round trip, why modern connections combine asymmetric and symmetric cryptography, and how defences such as HSTS and certificate transparency close the remaining gaps.
+
+## What HTTPS adds to HTTP
+
+Plain HTTP is a clear-text protocol. Requests and responses travel as readable text, so any device positioned between the browser and the server — a compromised router, a hostile wireless access point, an upstream network operator — can read the contents and, worse, modify them without detection. Passwords, session cookies, and page content are all exposed. HTTPS wraps that same HTTP conversation in TLS, and TLS provides three distinct guarantees. Confidentiality means only the two endpoints can read the data. Integrity means any alteration in transit is detected and the connection fails rather than delivering corrupted content. Authentication means the browser has cryptographic evidence that it is talking to the genuine holder of the domain name in the address bar, not an impostor.
+
+<Callout title="Encryption without authentication is not enough">
+  A channel that is encrypted but unauthenticated protects you from passive listeners, yet an active attacker can simply pose as the server, negotiate their own encrypted channel with you, and relay traffic onward. Certificates exist to prevent exactly that man-in-the-middle attack.
+</Callout>
+
+## A short history: from SSL to TLS 1.3
+
+TLS began life as Secure Sockets Layer, or SSL, developed at Netscape in the mid-1990s. SSL 2.0 and 3.0 carried serious design flaws, and every version of SSL is now prohibited. The Internet Engineering Task Force standardised the protocol as TLS 1.0 in 1999, followed by TLS 1.1, 1.2 in 2008, and TLS 1.3 in 2018. Each generation removed weak algorithms and fixed attacks discovered against its predecessors. TLS 1.0 and 1.1 are deprecated and disabled in modern browsers, leaving TLS 1.2 and TLS 1.3 as the versions in real use.
+
+TLS 1.3 was a deliberate simplification. It removed obsolete key-exchange methods that lacked forward secrecy, dropped weak ciphers, encrypted more of the handshake itself, and reduced connection setup from two round trips to one. That combination — fewer options, all of them strong — is a recurring lesson in security engineering: every optional feature is a potential downgrade target, and a protocol that negotiates among dozens of combinations will eventually be tricked into choosing a bad one. Modern TLS prefers a short menu of well-studied algorithms over maximum configurability.
+
+## Certificates: identity backed by a chain of trust
+
+Authentication rests on the X.509 certificate, a signed data structure that binds a domain name to a public key. A certificate contains the domain names it covers, the public key of the server, validity dates, the name of the issuing authority, and a digital signature over all of those fields. When a browser receives a certificate, it checks that the requested hostname matches a name in the certificate, that the current date falls inside the validity window, that the signature is valid, and that the certificate has not been revoked. If any check fails, the browser shows a warning that is intentionally difficult to click through.
+
+The signature comes from a certificate authority, or CA. Browsers and operating systems ship with a trust store containing roughly a hundred or more root CAs whose keys are trusted by default. A root CA rarely signs website certificates directly; instead it signs intermediate CA certificates, and an intermediate signs the site's leaf certificate, forming a chain. The server presents its leaf plus the intermediates during the handshake, and the browser verifies each signature up the chain until it reaches a root in its trust store. This hierarchy limits damage: if an intermediate is compromised, it can be revoked without disturbing the root.
+
+Before issuing a certificate, a CA must verify that the applicant controls the domain, typically by requiring a specific DNS record, a file served over HTTP, or an email challenge. This domain validation is automated and free through providers such as Let's Encrypt, whose ACME protocol made HTTPS the default for the whole web rather than a paid extra. Certificates are now short-lived, commonly ninety days, and renewed automatically, which reduces the window in which a stolen key remains useful and forces operators to automate renewal instead of relying on calendar reminders.
+
+<Callout title="Why short-lived certificates are safer">
+  Revocation checking has historically been unreliable, because browsers cannot always reach revocation servers and must choose between failing open or breaking sites. Short validity periods shrink the damage from a compromised key even when revocation never arrives.
+</Callout>
+
+## The TLS 1.3 handshake, step by step
+
+A TLS connection begins after the underlying TCP connection is established, or alongside it in the case of QUIC and HTTP/3. The browser sends a ClientHello message listing the TLS versions and cipher suites it supports, a random value, and — crucially — one or more ephemeral public keys for key agreement, usually on the X25519 elliptic curve. It also includes the Server Name Indication extension, which tells the server which hostname the browser wants, so that one IP address can host many sites each with its own certificate, and the ALPN extension, which advertises HTTP versions such as h2 and http/1.1.
+
+The server replies with a ServerHello selecting the version and cipher suite and contributing its own ephemeral public key. From that moment, both sides can compute the same shared secret from the two ephemeral keys using elliptic-curve Diffie-Hellman, and derive handshake encryption keys from it. The server then sends its certificate, a CertificateVerify message in which it signs the handshake transcript with the private key matching the certificate, and a Finished message containing a message authentication code over the whole exchange. CertificateVerify is the moment authentication becomes real: anyone can copy a certificate, because certificates are public, but only the genuine server holds the corresponding private key and can produce that signature.
+
+The browser verifies the certificate chain, the hostname, and the signature, then sends its own Finished message. Both sides derive application traffic keys, and encrypted HTTP begins. In TLS 1.3 the entire negotiation takes one round trip before the browser can send its request, and a resumed connection can optionally send data immediately, a feature called zero round-trip time resumption, with replay caveats discussed below. Notice what never crosses the wire: no private key, and no shared secret in any recoverable form. An observer recording the handshake sees public keys and ciphertext, and reconstructing the session keys would require solving a mathematical problem believed to be infeasible.
+
+## Why two kinds of cryptography are combined
+
+TLS is a hybrid system because its two cryptographic toolkits have opposite strengths. Asymmetric cryptography, built on public and private key pairs, solves the identity and key-agreement problems: a server can prove who it is and two strangers can agree on a secret over a public channel. But asymmetric operations are comparatively slow and can only process small amounts of data. Symmetric cryptography, where both sides share one secret key, is fast enough to encrypt gigabytes of video, but it begs the question of how the two sides agreed on that key in the first place.
+
+The handshake therefore uses asymmetric methods briefly, to authenticate the server and establish fresh symmetric session keys, and then symmetric encryption carries the actual traffic. Modern cipher suites use authenticated encryption with associated data, typically AES-GCM or ChaCha20-Poly1305, which encrypts and integrity-protects each record in a single operation. Every TLS record carries a nonce and an authentication tag; if a single bit is flipped in transit, tag verification fails and the connection is torn down. Keys are unique per connection and per direction, and they are discarded when the connection closes.
+
+The ephemeral nature of the key agreement provides forward secrecy. Because session keys derive from temporary Diffie-Hellman values that are erased after use, later theft of the server's long-term private key does not decrypt previously recorded traffic. This property is why TLS 1.3 mandates ephemeral key exchange and removed the older RSA key transport, in which the session key was encrypted under the server's static key and every past session fell if that key ever leaked.
+
+## Negotiation details that matter in practice
+
+Several extensions shape real-world behaviour. Server Name Indication, or SNI, lets a server choose the right certificate before it knows which site is wanted, but it also reveals the hostname to network observers; Encrypted Client Hello is an emerging extension that encrypts this part of the handshake to close that privacy gap. ALPN negotiates the application protocol, which is how browsers and servers agree on HTTP/2 without an extra round trip. Session resumption lets a returning client present a ticket issued by the server and skip the certificate exchange, saving time and computation. In TLS 1.3, resumption keys also enable 0-RTT early data, where the client sends its request immediately; because early data can be replayed by an attacker, it is only safe for idempotent requests, and careful servers restrict it accordingly.
+
+| Feature | TLS 1.2 | TLS 1.3 |
+| --- | --- | --- |
+| Handshake round trips | Two | One, zero on resumption |
+| Key exchange | Ephemeral or static RSA | Ephemeral only, forward secrecy |
+| Cipher suites | Many, including weak options | Five strong AEAD suites |
+| Handshake encryption | Certificate sent in clear | Certificate encrypted |
+| Static RSA key transport | Allowed | Removed |
+| Typical status | Supported, carefully configured | Preferred default |
+
+## Attacks, failures and the defences around TLS
+
+Most real HTTPS failures are not breaks of the mathematics but failures of the surrounding system. A misissued certificate from a compromised or careless CA once allowed attackers to impersonate major sites, which led to Certificate Transparency: every publicly trusted certificate must be published in append-only public logs, so domain owners can monitor for certificates they never requested and browsers can reject unlogged ones. Revocation remains imperfect, which is one reason validity periods keep shrinking. Private keys stored carelessly on servers, expired certificates taking sites offline, and incomplete intermediate chains that work in one browser and fail in another are the everyday operational hazards.
+
+Two browser mechanisms harden the edges. HTTP Strict Transport Security, or HSTS, lets a site instruct browsers to only ever connect over HTTPS for a period of time, defeating attacks that try to lure a victim onto the plain HTTP version first; major sites are also baked into a preload list shipped with browsers so protection applies from the very first visit. Mixed content rules block or upgrade insecure subresources on secure pages, because one clear-text script would undermine the whole page. Together these policies reflect a shift from HTTPS as an option to HTTPS as an assumption: modern browsers warn on clear-text forms, mark HTTP sites as not secure, and increasingly upgrade navigations to HTTPS automatically.
+
+## Frequently asked questions
+
+### What is the difference between SSL and TLS?
+
+SSL is the original protocol from the 1990s and every version of it is broken and disabled. TLS is its standardised successor; when people say SSL certificate today they almost always mean a TLS certificate. Only TLS 1.2 and TLS 1.3 should be enabled on a modern server.
+
+### Does HTTPS hide which websites I visit?
+
+Only partly. HTTPS hides page contents, paths, and query strings, but observers can still see destination IP addresses, connection timing and sizes, and usually the domain name in the SNI field. Encrypted Client Hello and a VPN or Tor address different parts of that metadata exposure.
+
+### Why does my browser warn about an expired or mismatched certificate?
+
+Because authentication has failed: the certificate no longer proves the server is who it claims to be, either because its validity period ended, its names do not cover the hostname, or its chain does not lead to a trusted authority. Proceeding would accept exactly the impersonation risk TLS exists to prevent.
+
+### What is forward secrecy and why does it matter?
+
+Forward secrecy means each session uses ephemeral keys that are destroyed afterwards, so stealing the server's long-term private key later does not decrypt traffic recorded earlier. TLS 1.3 guarantees it by requiring ephemeral Diffie-Hellman key exchange for every connection.
+
+### Is a free certificate less secure than a paid one?
+
+No. The encryption and browser trust are identical; free domain-validated certificates from automated authorities differ in validation level and support, not cryptographic strength. Organisation and extended validation add identity checks about the business, which most browsers no longer display prominently.
+
+## Conclusion
+
+HTTPS is HTTP carried inside TLS, and TLS earns its padlock through three guarantees: confidentiality, integrity, and authentication. Certificates signed through a chain of trust bind domain names to public keys, the handshake proves possession of the matching private key while agreeing ephemeral secrets in a single round trip, and fast authenticated symmetric encryption protects the traffic itself with forward secrecy. Around that core, certificate transparency, HSTS, short-lived automated certificates, and the removal of weak options in TLS 1.3 have turned a once-fragile add-on into the default fabric of the web. Understanding the handshake makes the warnings, configuration choices, and failure modes of HTTPS legible, and that understanding is now basic literacy for anyone who builds or operates software online.
+
+## Continue reading
+
+Explore related guides: [How Encryption Works: Symmetric and Asymmetric Cryptography Explained](/MachineAcademy/posts/how-encryption-works-symmetric-asymmetric/), [How the Internet Actually Works: From Click to Page](/MachineAcademy/posts/how-the-internet-actually-works/), [OAuth and OpenID Connect Explained: Tokens, Flows and Identity](/MachineAcademy/posts/oauth-and-openid-connect-explained/).
+
+<ToolBox tools={['ssl-checker', 'dns-lookup', 'password-generator', 'url-parser', 'what-is-my-ip']} />

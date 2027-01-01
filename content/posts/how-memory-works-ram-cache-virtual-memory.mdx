@@ -1,0 +1,99 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Computer Memory Works: RAM, Cache, Virtual Memory and the Hierarchy
+
+Every program you run lives in memory. Its instructions, its variables, the image it is decoding, the web page it is rendering, and the stack of function calls it is juggling all occupy bytes somewhere between the processor and the storage drive. Yet "memory" is not one thing. A modern computer contains a whole hierarchy of storage technologies, from a handful of registers inside the CPU that respond in a fraction of a nanosecond to solid-state drives holding terabytes that respond a hundred thousand times more slowly. Understanding that hierarchy explains why programs are fast or slow, why adding RAM helps some workloads and not others, why caches matter more than clock speed for many algorithms, and why an operating system can run dozens of applications on a machine where none of them could fit alone.
+
+This guide explains how computer memory works from the bottom up. It covers bits, bytes, and addresses; the difference between SRAM and DRAM; how RAM is organized and accessed; why CPU caches exist and how locality makes them effective; how virtual memory, paging, and translation lookaside buffers give every process a private address space; and how software, from allocators to garbage collectors, manages the memory it is given. By the end, the familiar specifications on a laptop box — 16 gigabytes of RAM, 32 megabytes of cache, a 512 gigabyte SSD — should read as points on one coherent ladder rather than unrelated numbers.
+
+## Why a memory hierarchy exists at all
+
+The hierarchy exists because of a stubborn physical trade-off: fast storage is expensive, power-hungry, and hard to build in large capacities, while large storage is slow. A CPU register can be read in roughly one clock cycle. Main memory takes on the order of a hundred cycles. An SSD takes tens of thousands of cycles, and a spinning hard disk takes millions. If processors had to wait for main memory on every instruction, a three-gigahertz chip would spend almost all of its time idle, and its headline clock speed would be nearly meaningless.
+
+The solution, refined over six decades, is layering. Keep a small amount of very fast storage close to the processor, a larger amount of slower storage behind it, and move data between layers automatically in the hope that what the program needs next is already in a fast layer. That hope is justified by locality, the empirical regularity that programs reuse recently used data and tend to access nearby data soon after. Instruction streams are sequential, loops repeat, arrays are scanned in order, and data structures cluster related fields together. The entire hierarchy is a bet on locality, and it is one of the most successful bets in engineering history.
+
+<Callout title="Locality is the whole game">
+  Temporal locality means data used once will probably be used again soon. Spatial locality means data near recently used data will probably be used soon. Caches, prefetchers, page replacement policies, and even disk readahead all exist to exploit these two patterns.
+</Callout>
+
+## Bits, bytes, words, and addresses
+
+The smallest unit of information is the bit, a single binary digit. Eight bits form a byte, the smallest addressable unit on almost every modern machine, capable of representing 256 values. Larger units follow powers of two: a kibibyte is 1,024 bytes, a mebibyte is 1,024 kibibytes, and so on, even though marketing often rounds to decimal gigabytes. Processors also think in words, the natural chunk size of the architecture, which is 64 bits on contemporary desktops, laptops, servers, and phones. A 64-bit word can hold an address pointing to any of 2^64 byte locations, a space so large that practical limits come from hardware and operating system design rather than from the address size itself.
+
+Memory is best pictured as an enormous array of bytes, each with a unique address. When a program reads a variable, it ultimately asks for the bytes at some address; when it writes, it supplies an address and new bytes. Alignment matters because hardware moves data in chunks: reading an eight-byte integer that straddles two cache lines or two pages costs more than reading one neatly aligned inside a single chunk, and some architectures fault on unaligned access entirely. Endianness, the order in which the bytes of a multi-byte value are stored, matters when data crosses machines or is written to files and networks. These low-level details surface in serialization bugs, network protocol code, and performance-sensitive data layout, which is why systems programmers care about them even though high-level languages hide them most of the time.
+
+## SRAM and DRAM: two ways to remember
+
+Two semiconductor technologies dominate the hierarchy. Static random-access memory, SRAM, stores each bit in a circuit of typically six transistors that holds its state as long as power is applied. SRAM is fast, needs no refresh, and integrates easily with processor logic, which makes it ideal for caches. Its drawback is density: six transistors per bit means a lot of silicon area, so SRAM is measured in megabytes and is far too expensive for main memory.
+
+Dynamic random-access memory, DRAM, stores each bit as charge on a tiny capacitor, with a single transistor controlling access. That compactness allows gigabytes on a module, but the charge leaks away in milliseconds, so the memory controller must periodically refresh every row, and reading a cell disturbs it, requiring the value to be written back. DRAM is organized into banks, rows, and columns. Accessing a row that is already open is relatively quick; opening a different row costs extra latency while the previous row is closed and the new one activated. This row-buffer behavior is why sequential access patterns are not only cache-friendly but also DRAM-friendly, and why random access to large data sets is so punishing at every level of the hierarchy.
+
+## RAM: the main memory of the machine
+
+Random-access memory in everyday language means the DRAM modules that form main memory: DDR4 or DDR5 DIMMs in desktops and servers, soldered LPDDR in phones and thin laptops. Modern DDR memory transfers data on both edges of the clock signal and uses multiple independent channels, so a dual-channel configuration roughly doubles available bandwidth compared with a single stick. Bandwidth, measured in gigabytes per second, determines how fast large arrays can be streamed through the processor, while latency, measured in nanoseconds, determines how long a single dependent access takes. Both matter, and they matter to different workloads: video encoding and matrix multiplication hunger for bandwidth, while pointer-chasing code such as interpreters and graph traversals suffers from latency.
+
+## CPU caches: L1, L2, and L3
+
+Between the processor cores and RAM sit the caches, small SRAM arrays that hold copies of recently used data and instructions. A typical core has a private L1 cache split into instruction and data halves, often 32 to 64 kilobytes each, accessible in a few cycles. Behind it sits a larger private or shared L2 cache of a few hundred kilobytes to a few megabytes, and behind that a shared L3 cache of tens of megabytes serving all cores. Each level is slower and larger than the one before, and each exists to catch accesses that miss in the level above.
+
+Caches do not move individual bytes; they move cache lines, typically 64 bytes at a time. When a program reads one byte, the whole surrounding line is fetched, on the spatial-locality bet that neighbors will be needed next. This is why iterating an array in order is fast and why data layout matters so much: a struct whose hot fields share a cache line behaves very differently from one whose fields are scattered. It is also why false sharing hurts multithreaded programs, when two threads updating different variables that happen to sit on the same line force the line to bounce between cores.
+
+<Callout title="A cache miss is a memory access">
+  Programmers often count instructions, but performance is usually decided by misses. One L1 hit costs a few cycles; a miss that reaches RAM costs around a hundred. Algorithms that touch less memory, or touch it in order, routinely beat cleverer algorithms that scatter accesses.
+</Callout>
+
+## Virtual memory and paging
+
+If caches answer the speed problem, virtual memory answers the isolation and capacity problems. Every process sees its own virtual address space, a private range of addresses that the hardware and operating system translate to physical RAM behind the scenes. Translation happens in units called pages, most commonly 4 kilobytes, with larger huge pages available for workloads that benefit. A page table, maintained by the operating system, records which physical frame backs each virtual page, whether it is present in RAM at all, and what permissions apply: readable, writable, executable, or accessible only to the kernel.
+
+Because translation is needed on every access, processors cache recent translations in a translation lookaside buffer, the TLB. A TLB hit makes translation nearly free; a TLB miss triggers a page-table walk through several levels of tables, which is why workloads that touch many pages randomly, such as large in-memory databases, care about huge pages that cover more memory per TLB entry. When a process touches a page that is not currently in RAM, the hardware raises a page fault and the operating system intervenes. Minor faults, such as first touching freshly allocated memory, are cheap. Major faults require reading the page from storage, and a storm of major faults is thrashing, the state where the machine spends its time paging instead of computing.
+
+## Swap, compression, and memory pressure
+
+When RAM fills, operating systems reclaim pages. Clean pages backed by files can simply be dropped and re-read later. Anonymous pages, such as heap data with no file behind them, must go somewhere: traditionally to a swap partition or file on storage, and increasingly to a compressed pool in RAM itself, since compressing a page is far faster than writing it to even a fast SSD. Replacement algorithms approximate least-recently-used order using accessed bits sampled by the kernel, trying to keep the true working set resident.
+
+| Level | Typical size | Typical latency | Technology | Managed by |
+| --- | --- | --- | --- | --- |
+| Registers | Kilobytes | Under 1 cycle | SRAM in core | Compiler and CPU |
+| L1 cache | 32-64 KB per core | 3-5 cycles | SRAM | Hardware |
+| L2 cache | 256 KB - 2 MB | 12-20 cycles | SRAM | Hardware |
+| L3 cache | 8-64 MB shared | 40-60 cycles | SRAM | Hardware |
+| RAM | 8-256 GB | About 100 cycles | DRAM | Operating system |
+| SSD storage | 256 GB - 8 TB | Tens of thousands of cycles | Flash memory | Operating system |
+
+## How software manages memory
+
+Above the hardware, software decides what lives where. Each thread has a stack for function calls and local variables, growing and shrinking with call depth, which is why unbounded recursion overflows it. The heap serves dynamic allocation through allocators that carve pages into blocks, maintain free lists, and fight fragmentation, the gradual scattering of free space into unusable pieces. Languages with garbage collection, such as Java, Go, and Python, automate reclamation by tracing reachable objects or counting references, trading some CPU time and pause behavior for safety. Languages without it, such as C, C++, and Rust, give explicit or ownership-based control, with corresponding risks of leaks, double frees, and use-after-free bugs that remain a leading source of security vulnerabilities.
+
+## Frequently asked questions
+
+### How much RAM do I actually need?
+
+Enough that the combined working set of your programs fits with headroom. For general office and web use, 16 gigabytes is comfortable today; software development, virtual machines, large photo or video work, and modern games push toward 32 gigabytes or more. Beyond the working set, extra RAM mainly serves as file cache, which helps but with diminishing returns.
+
+### Why is cache measured in megabytes while RAM is in gigabytes?
+
+Because cache is SRAM, built from six transistors per bit and placed on the processor die where space is precious, while RAM is dense DRAM on separate modules. The size difference is the price of speed, and the hierarchy works precisely because a small fast layer can serve most accesses.
+
+### What is the difference between memory and storage?
+
+Memory, meaning RAM, is volatile working space that the CPU accesses directly at high speed and that empties when power is lost. Storage, meaning an SSD or hard disk, is persistent, much larger, and much slower, and data must be loaded into memory before programs can use it.
+
+### What happens when a program uses more memory than the machine has?
+
+Virtual memory lets it try: pages are swapped or compressed to make room. If the active working set still exceeds RAM, page faults multiply, the system thrashes, and performance collapses. Eventually the operating system may kill the largest process to recover, which is the out-of-memory killer on Linux.
+
+### Does clearing RAM or using memory optimizer tools help?
+
+Generally no. Operating systems already use free RAM as cache and reclaim it instantly when programs need it, so artificially emptying memory mostly discards useful cached data. Closing genuinely heavy applications helps; optimizer utilities usually do not.
+
+## Conclusion
+
+Computer memory is a hierarchy built to reconcile speed, size, and cost. Registers and SRAM caches keep the processor fed by exploiting locality, moving 64-byte lines and predicting what comes next. DRAM provides the gigabytes of main memory, organized in rows and channels, fast in bulk but slow for a single dependent access. Virtual memory layers private, protected, demand-paged address spaces over that physical RAM, with TLBs accelerating translation and page faults bringing in what is missing. Software allocators and garbage collectors manage the result, succeeding when their access patterns respect the hardware below. Once this ladder is clear, performance stops being mysterious: fast programs are usually just programs whose data is already in a fast layer when they ask for it.
+
+## Continue reading
+
+Explore related guides: [How CPUs Work: Fetch, Decode, Execute and the Machinery of Speed](/MachineAcademy/posts/how-cpus-work-fetch-decode-execute/), [Operating Systems Explained: Processes and Memory](/MachineAcademy/posts/operating-systems-explained-processes-memory/), [Caching Explained: From CPU Cache to Redis to Browser Cache](/MachineAcademy/posts/caching-explained-cpu-to-redis-to-browser/).
+
+<ToolBox tools={['data-size-converter', 'scientific-calculator', 'json-formatter', 'text-diff', 'case-converter']} />

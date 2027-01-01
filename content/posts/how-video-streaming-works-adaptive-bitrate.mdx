@@ -1,0 +1,105 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Video Streaming Works: Codecs, Adaptive Bitrate and CDNs
+
+Pressing play on a video feels instantaneous, yet behind that single tap sits one of the most demanding engineering pipelines on the internet. A two-hour film in high definition contains billions of pixels per minute, far more data than any home connection could carry uncompressed. Streaming services solve this with three cooperating ideas: codecs that compress video to a small fraction of its raw size, adaptive bitrate algorithms that continuously match quality to your connection, and content delivery networks that place copies of popular video close to viewers. Understanding how these layers fit together explains why video usually starts in under a second, why quality sometimes softens during busy evenings, and why live events are so much harder than on-demand libraries.
+
+This guide walks through the full journey of a streamed video, from camera sensor to screen. It covers how codecs exploit redundancy between frames, how containers and streaming protocols package media for the web, how adaptive bitrate ladders and client-side algorithms decide what to fetch next, how CDNs and caching move bytes efficiently across continents, and how latency, digital rights management, and live broadcasting reshape the design.
+
+## Why raw video is impossibly large
+
+Consider a single frame of 1080p video: 1920 by 1080 pixels, each stored as three colour bytes, is roughly 6.2 megabytes. At 30 frames per second, that is about 187 megabytes per second, or nearly 1.5 gigabits per second. A 4K stream at 60 frames per second multiplies that several times over. No consumer broadband connection, and few data-centre links, could sustain raw video for millions of simultaneous viewers. Compression is therefore not an optimisation; it is the precondition that makes streaming exist at all.
+
+Fortunately, natural video is extraordinarily redundant. Consecutive frames are usually almost identical, large areas of a frame share the same colour, and human vision is far more sensitive to brightness detail than to colour detail. Codecs exploit all three facts. The result is that a good modern codec can represent the 1080p example above in roughly 3 to 6 megabits per second with quality most viewers find excellent, a compression ratio of several hundred to one. Everything else in the streaming stack, from buffering to CDN design, is built around moving those compressed bits reliably and choosing the right version of them moment by moment.
+
+## How codecs compress video
+
+A codec, short for coder-decoder, defines both how video is compressed and how a player reconstructs it. The widely deployed families include H.264 (also called AVC), H.265 (HEVC), VP9, and AV1. H.264 remains the universal baseline supported by virtually every device. HEVC and VP9 roughly halve the bitrate of H.264 at similar quality, and AV1 improves further, which is why large platforms invest heavily in AV1 encoding for popular titles despite its higher encoding cost. Audio uses codecs such as AAC and Opus.
+
+Inside a codec, compression works in stages. First, chroma subsampling discards some colour resolution, because eyes notice luminance edges far more than colour edges. Next, the encoder divides frames into blocks and predicts them. Intra-frame prediction guesses a block from neighbouring pixels in the same frame, which works well for smooth regions. Inter-frame prediction, or motion compensation, searches earlier and later frames for a matching block and records only a motion vector plus a small residual difference; a panning shot across a landscape then costs little more than the description of how the picture moved. The residual is transformed, typically with a discrete cosine transform variant, into frequency coefficients, and quantisation rounds those coefficients aggressively, discarding fine detail viewers are unlikely to miss. Finally, entropy coding packs the result losslessly, assigning shorter codes to more frequent symbols.
+
+Frames are organised into groups of pictures. An I-frame is self-contained and can be decoded alone, while P-frames predict from previous frames and B-frames predict from both directions. I-frames are large but essential: they are where playback can start, where seeking lands, and where a player can switch quality cleanly. The spacing of I-frames, often every two to ten seconds in streaming, is a deliberate trade-off between compression efficiency and responsiveness.
+
+<Callout title="Compression is prediction plus correction">
+  A video codec rarely stores pictures. It stores predictions of pictures, built from neighbouring pixels and other frames, plus the small corrections needed when the prediction is wrong. Better prediction means fewer corrections and a smaller stream.
+</Callout>
+
+## Encoding ladders and per-title optimisation
+
+Streaming services do not encode a video once. They produce an encoding ladder: the same content at multiple resolutions and bitrates, for example 144p at a few hundred kilobits per second up through 1080p and 4K at tens of megabits per second. Each rung exists so that a player on a slow connection, a small phone screen, or a congested network still has a version it can sustain, while a viewer on fibre with a large television receives the best available quality. Audio tracks, subtitle files, and sometimes multiple languages are packaged alongside.
+
+Early ladders were fixed for every title, but content varies enormously. A static talking-head lecture compresses easily and needs little bitrate, whereas confetti, water, film grain, and fast sports action are notoriously expensive to encode. Per-title and per-scene optimisation analyse the source, measure how quality responds to bitrate for that specific material, and build a custom ladder that spends bits only where viewers can perceive the benefit. Encoding itself is parallelised across many machines by splitting video into independently processed chunks.
+
+## Packaging: segments, manifests, and streaming protocols
+
+Modern streaming is built on ordinary HTTP, the same protocol that delivers web pages. Instead of one giant file, the encoded video is cut into short segments, commonly two to ten seconds each, aligned across all ladder rungs so that segment number 40 exists at every quality level. A manifest file lists the available renditions and segment locations: an M3U8 playlist in Apple's HLS protocol, or an MPD document in MPEG-DASH. The player downloads the manifest, then fetches segments one after another, decoding and displaying them in sequence while downloading ahead into a buffer.
+
+Building on HTTP brings enormous practical advantages. Segments are just files, so they can be cached by CDNs, served by standard web servers, protected by TLS, and fetched through the same load balancers and proxies as any other web traffic. Firewalls rarely block them. Delivery to viewers is overwhelmingly HLS and DASH over HTTPS. Low-latency variants shrink segment duration and use chunked transfer encoding so that parts of a segment can be played before the whole segment exists, which matters for live sports and auctions.
+
+## Adaptive bitrate: the player as decision-maker
+
+Adaptive bitrate streaming, or ABR, is the intelligence that makes the ladder useful. The player continuously estimates available throughput from how fast recent segments downloaded, watches its playback buffer, and chooses the quality of the next segment. If downloads are fast and the buffer is healthy, it steps up; if throughput drops or the buffer drains, it steps down before playback stalls. Because decisions happen at segment boundaries, quality changes are smooth rather than disruptive, and a viewer who walks from strong Wi-Fi to a weak signal sees softness instead of a frozen spinner.
+
+ABR algorithms balance competing goals: maximise average quality, minimise rebuffering, avoid frequent quality switches that viewers find distracting, and start playback quickly. Simple throughput-based rules react fast but can oscillate. Buffer-based approaches, such as the BBA family, map buffer occupancy to quality and prove steadier. Model-predictive controllers forecast throughput and optimise over a horizon, and machine-learning systems, notably Pensieve, learn policies from simulated network traces. Real players blend these ideas with safeguards: they start conservatively to get first frames on screen, probe upward gradually, cap quality by screen size and device capability, and respect user settings such as data-saver modes. The buffer, typically tens of seconds, absorbs short network hiccups.
+
+<Callout title="Rebuffering hurts more than softness">
+  Viewer research consistently shows that stalls damage engagement far more than a temporary drop in resolution. ABR algorithms therefore treat an empty buffer as the worst outcome and sacrifice sharpness early to keep playback continuous.
+</Callout>
+
+## CDNs: moving video close to viewers
+
+Even perfectly compressed, video is heavy, and distance is latency. A content delivery network solves both problems by caching segments on edge servers distributed across cities and internet service providers worldwide. When a viewer presses play, DNS or request routing directs the player to a nearby edge cache. If that cache already holds the segments, because neighbours watched the same episode, playback starts immediately and the origin servers never see the request. On a cache miss, the edge fetches from a regional tier or the origin, serves the viewer, and keeps a copy for the next request.
+
+This architecture is why a global premiere does not melt a single data centre. Popular content is replicated thousands of times, cache-hit ratios for on-demand video are very high, and much traffic may be served from appliances inside ISP networks themselves. CDNs also absorb load spikes, route around failures, and terminate TLS close to users, shortening connection setup. The economics are decisive: serving a byte from a nearby cache is cheaper and faster than hauling it across oceans, so every major streaming platform is, in large part, a CDN operation. Our companion guide on load balancers and CDNs explores the routing and caching mechanics in more depth.
+
+## The network underneath: TCP, QUIC, and congestion
+
+Segments travel over transport protocols that must cope with loss, jitter, and varying capacity. Traditionally that meant TCP, whose congestion control probes for available bandwidth and retransmits lost packets, guaranteeing that segments arrive complete and in order. TCP works well for on-demand streaming, where a deep buffer hides retransmission delays. Its weaknesses appear with head-of-line blocking, where one lost packet stalls everything behind it, and with connection setup overhead on mobile networks where addresses change.
+
+QUIC, the UDP-based transport beneath HTTP/3, was designed partly with media in mind. It multiplexes independent streams without head-of-line blocking between them, resumes connections quickly, migrates across network changes such as Wi-Fi to mobile data, and encrypts by default. Large video platforms report measurable reductions in rebuffering after moving delivery to QUIC. The choice between reliability-first and latency-first transports echoes the classic TCP versus UDP trade-off, and streaming has gradually adopted designs that get reliability for segments while avoiding the stalls that pure ordered delivery can cause.
+
+| Layer | Main job | Key technologies | Failure it prevents |
+| --- | --- | --- | --- |
+| Codec | Compress pixels to bits | H.264, HEVC, VP9, AV1, Opus | Impossible raw bitrates |
+| Encoding ladder | Offer quality choices | Per-title ladders, chunked encoding | One-size-fits-all quality |
+| Packaging | Slice media for HTTP | HLS, MPEG-DASH, segments, manifests | Uncacheable monolithic files |
+| ABR player | Pick next segment quality | Throughput and buffer-based control | Stalls and needless softness |
+| CDN | Serve from nearby caches | Edge caches, request routing, TLS | Origin overload and distance latency |
+| Transport | Move bytes over real networks | TCP, QUIC and HTTP/3 | Loss, jitter, connection stalls |
+
+## Live streaming and latency
+
+Live video compresses every stage of the pipeline into seconds. A camera feed is encoded in real time, often with less efficient settings because there is no time for multi-pass analysis, packaged into short segments, pushed through CDN tiers, and played with a small buffer. Each step adds delay: capture and encoding, segment duration, CDN propagation, player buffering. Traditional live streaming over HLS could lag thirty seconds or more behind reality, acceptable for entertainment but painful for sports betting, auctions, or interactive shows. Low-latency HLS and DASH, smaller segments, chunked encoding, and protocols such as WebRTC for sub-second interactivity each trade efficiency and scale for speed. The engineering question is always how much latency the use case tolerates, because every second removed costs bandwidth, complexity, or resilience somewhere else.
+
+## Frequently asked questions
+
+### Why does video quality drop when my connection slows?
+
+The player measures download speed and buffer level and switches to a lower rung of the encoding ladder before the buffer empties. A softer picture that keeps playing is preferred over a sharp picture that stalls, so quality drops early and recovers gradually when bandwidth returns.
+
+### What is the difference between HLS and MPEG-DASH?
+
+Both deliver segmented video over HTTP with a manifest describing available qualities. HLS originates from Apple and is required on its platforms, while DASH is an open standard common elsewhere. Modern players often support both, and packagers can generate the two formats from the same encoded segments.
+
+### Why do streaming services re-encode old videos?
+
+Newer codecs such as AV1 deliver the same perceived quality at lower bitrates, and per-title analysis finds waste in fixed ladders. For frequently watched titles, re-encoding once saves bandwidth on every subsequent view and can improve quality on constrained connections.
+
+### Does a bigger buffer always mean a better experience?
+
+For on-demand viewing, a generous buffer hides network variation and prevents stalls, at the cost of slower starts and more data downloaded if you abandon the video. For live and interactive content, large buffers add unacceptable delay, so players deliberately keep them small.
+
+### Why can I not download most streamed video as a single file?
+
+Streaming packages media as encrypted segments described by a manifest, with licences controlling playback. This design enables adaptive quality, CDN caching, and rights protection, none of which a single downloadable file would support as effectively.
+
+## Conclusion
+
+Video streaming works because several ideas compound. Codecs exploit spatial, temporal, and perceptual redundancy to shrink raw pixels by hundreds of times. Encoding ladders prepare multiple quality versions, tuned per title so bits are spent where eyes notice. Packaging into HTTP segments and manifests makes video cacheable, and CDNs replicate those segments to edge servers near viewers, turning a global audience into mostly local traffic. Inside the player, adaptive bitrate algorithms watch throughput and buffer health, stepping quality up and down at segment boundaries to avoid the stalls viewers hate most. Transports from TCP to QUIC carry the bytes across imperfect networks, while live workflows and rights management layer on their own constraints. The next time a film starts instantly in crisp 4K, you are watching that entire stack succeed quietly, one two-second segment at a time.
+
+## Continue reading
+
+Explore related guides: [How Load Balancers and CDNs Make Websites Fast](/MachineAcademy/posts/how-load-balancers-and-cdns-work/), [How the Internet Actually Works: From Click to Page](/MachineAcademy/posts/how-the-internet-actually-works/), [TCP vs UDP: Reliability, Speed and When Each Wins](/MachineAcademy/posts/tcp-vs-udp-explained/).
+
+<ToolBox tools={['video-compressor', 'video-trimmer', 'video-to-gif', 'screen-recorder', 'image-compressor']} />
