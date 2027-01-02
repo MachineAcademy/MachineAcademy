@@ -1,0 +1,117 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How File Systems Work: ext4, NTFS, APFS and Journaling
+
+Every photograph, document, program and database on a computer ultimately lives as patterns of bits on a storage device, yet users interact with tidy names, folders and dates rather than raw block numbers. The layer that bridges those two worlds is the file system: the software structure that decides where data is placed, how names map to locations, how free space is tracked, who may read or modify what, and how the whole arrangement survives a sudden power cut without collapsing into nonsense. File systems are among the oldest and most quietly critical pieces of an operating system, and understanding them explains everything from why deleting a file is instant, to why a drive formatted for one operating system may be unreadable on another, to why modern phones and laptops recover from crashes so gracefully.
+
+This guide explains how file systems work from first principles. It covers blocks, inodes and directory entries, the journey of reading and writing a file, fragmentation and allocation strategies, and the problem of crash consistency that led to journaling. It then compares three dominant modern file systems in depth: ext4 on Linux, NTFS on Windows, and APFS on Apple platforms, examining their design goals, strengths and trade-offs. Finally, it looks at copy-on-write designs, snapshots, encryption, solid-state drives, and how to choose the right file system for a given job.
+
+## What a file system actually does
+
+A storage device, whether a spinning hard disk or a solid-state drive, exposes a simple interface: an array of fixed-size blocks, typically 512 bytes or 4 kilobytes, that can be read or written by number. There is no concept of a name, a folder or a file at that level. The file system imposes all of that structure. It maintains metadata, meaning data about data: which blocks belong to which file, how large each file is, when it was created and modified, who owns it, and which blocks remain free for future use. It also organises files into a hierarchy of directories, enforces permissions, and presents applications with a stable set of operations such as open, read, write, rename and delete.
+
+This separation is powerful. Applications never need to know whether data sits on a magnetic platter, flash memory or a network volume; they use paths and file handles, and the file system translates. The same abstraction lets an operating system mount many different file systems at once, so a Linux machine can read its own ext4 root volume, a FAT32 memory card and a network share through one consistent interface. The price of the abstraction is complexity: the file system must keep its metadata internally consistent at all times, even when power disappears in the middle of an update, and it must do so while being fast enough that users never think about it.
+
+## Blocks, inodes and directory entries
+
+The classic Unix design, inherited by ext4 and echoed in APFS, splits a file into three pieces. First, the data itself is stored in blocks scattered across the volume. Second, an inode (index node) records everything about the file except its name: its size, ownership, permissions, timestamps, and pointers to its data blocks. Third, a directory entry maps a human-readable name to an inode number. A directory, in this view, is simply a special file whose contents are a list of name-to-inode pairs.
+
+This split has elegant consequences. A file can have several names at once, called hard links, because multiple directory entries can point to the same inode; the file truly disappears only when the last name is removed and no program has it open. Renaming a file is cheap because only a directory entry changes, not the data. Permissions live on the inode, so every name for a file shares the same access rules. NTFS reaches similar results with a different structure: its Master File Table holds a record for every file and directory, and small files can even store their data inside that record itself, a trick called resident data that makes tiny files extremely efficient to read.
+
+<Callout title="A file name is not the file">
+  In most modern file systems, a name is just a label in a directory pointing at an inode or record that describes the real file. That is why renaming is instant, why hard links exist, and why deleting an open file on Linux does not free its space until the last program closes it.
+</Callout>
+
+## Reading and writing: the path from name to bytes
+
+When an application opens a path such as /home/user/report.txt, the operating system walks the directory hierarchy component by component, looking up each name, checking permissions, and finally arriving at the inode for the file. Reading then means translating a byte offset into a block number using the inode's block pointers, fetching those blocks through the page cache in memory, and copying the requested bytes to the application. Because storage is far slower than memory, the cache matters enormously: frequently used data and metadata stay in RAM, and the file system reads ahead in anticipation of sequential access, which is why the second opening of a large file feels so much faster than the first.
+
+Writing is more delicate. Appending to a file may require allocating new blocks, updating the inode's size and pointers, marking blocks as used in the free-space map, and updating timestamps. Each of those is a separate write to a different place on the device. If the machine loses power halfway through, the volume could be left with blocks marked used but belonging to no file, a file pointing at blocks that were never written, or a directory entry for a file whose inode is incomplete. Early file systems handled this by running a lengthy consistency check, such as fsck, at the next boot, scanning the entire volume to repair contradictions. That could take minutes or hours on large drives. Journaling was invented to make recovery fast and predictable.
+
+## Journaling: a write-ahead log for your disk
+
+Journaling borrows an idea from databases: before changing the real structures, write a description of the intended change into a dedicated log area called the journal. Once the journal entry is safely on disk, the file system applies the change to its final location. If power fails during the process, the next mount replays the journal, completing any half-finished operations, and the volume returns to a consistent state in seconds rather than requiring a full scan.
+
+There are important variations in what gets journaled. In ordered mode, the default for ext4, only metadata is journaled, but data blocks are forced to disk before the metadata that points to them is committed, so a file never points at garbage. In full data journaling, file contents pass through the journal too, which is safer but writes everything twice and costs performance. In writeback mode, metadata is journaled without ordering guarantees, which is fastest but can expose stale data after a crash. NTFS journals metadata transactions through its log file, and APFS takes a different route altogether, using copy-on-write so that metadata is never overwritten in place. Understanding these choices explains why two systems can both claim crash safety yet behave differently after an abrupt shutdown.
+
+<Callout title="Journaling protects consistency, not your data">
+  A journal guarantees that the file system's own structures remain coherent after a crash. It does not guarantee that the last seconds of your document were saved. Applications that need durability must explicitly flush data to disk with operations such as fsync, and even then the storage device must honour the flush.
+</Callout>
+
+## Fragmentation and allocation strategies
+
+As files are created, extended and deleted over months, free space becomes scattered, and a single file's blocks may end up spread across the volume. On a spinning disk this fragmentation hurts, because the read head must seek between fragments. Modern file systems fight fragmentation with allocation policies: they reserve space in large extents, place related files near each other, delay allocation until data is actually flushed so they can choose better locations, and preallocate space for growing files. ext4's delayed allocation and extent trees are examples; a large file is described by a handful of extents, each a run of consecutive blocks, instead of thousands of individual pointers.
+
+Solid-state drives changed the calculus. Flash memory has no moving head, so random access is fast and fragmentation matters far less for reading. But SSDs have their own constraints: data is written in pages and erased in large blocks, cells wear out after a limited number of erase cycles, and the drive's internal controller remaps logical blocks to physical locations for wear levelling. File systems cooperate through the TRIM command, telling the drive which blocks are no longer in use so it can reclaim them efficiently. APFS was designed specifically for flash, while ext4 and NTFS have been adapted to it over time.
+
+## ext4: the Linux workhorse
+
+ext4, released in 2008 as the successor to ext3 and ext2, is the default file system on most Linux distributions. It supports volumes up to one exbibyte and files up to sixteen tebibytes, far beyond current hardware, and it introduced extents, delayed allocation, faster consistency checks through uninitialised block groups, and nanosecond timestamps. Its journal offers the ordered, writeback and full-data modes described above, and its on-disk format is thoroughly documented and stable, which is why recovery tools for it are mature.
+
+ext4's philosophy is conservative reliability. It deliberately avoids the most exotic features, such as built-in snapshots or native transparent compression, in favour of a format that has been tested for over a decade on everything from embedded devices to huge servers. Per-directory encryption and case-insensitive directory support were added later without breaking compatibility. For a general-purpose Linux system, ext4 remains a sensible default: fast, robust, and understood by every rescue tool. Those who need snapshots, checksumming or software RAID at the file-system layer usually look to Btrfs or ZFS instead, accepting extra complexity in exchange.
+
+## NTFS: Windows and the Master File Table
+
+NTFS, introduced with Windows NT in 1993 and refined ever since, is built around the Master File Table, a database-like structure with a record for every file and directory on the volume. Each record holds attributes: standard information, the file name, security descriptors, and one or more data streams. The ability to have multiple named data streams, called alternate data streams, is a distinctive NTFS feature, occasionally used by applications and occasionally abused to hide data. Small files store their contents directly inside the MFT record, so reading them needs no extra seek.
+
+NTFS journals metadata changes in its log file, supports access control lists far more expressive than traditional Unix permissions, and offers features such as hard links, symbolic links, sparse files, transparent compression and per-file encryption through EFS. Its long history means excellent tooling and broad third-party support, though writing to NTFS from Linux long relied on reverse-engineered drivers; a modern in-kernel driver now handles it well. NTFS's weaknesses are mostly age-related: it was designed for spinning disks, its metadata structures can fragment, and it lacks the copy-on-write snapshots and end-to-end checksums of newer designs, though Windows layers volume shadow copies on top for restore points and backups.
+
+## APFS: designed for flash and snapshots
+
+APFS, the Apple File System, launched in 2017 across iPhones, iPads and Macs, replacing the decades-old HFS+. It was designed from scratch for solid-state storage: copy-on-write metadata for crash safety without a journal, strong native encryption, space sharing between multiple volumes in one container, and fast directory sizing. Because APFS never overwrites live metadata in place, a power failure simply leaves the previous consistent version intact, and the new version either appears completely or not at all.
+
+Two APFS features are especially visible to users. Cloning lets the system duplicate a file instantly by sharing its blocks until one copy is modified, which makes duplicating large files and installing system updates remarkably fast. Snapshots capture the entire state of a volume at a moment in time, sharing unchanged blocks, enabling Time Machine local snapshots and safe operating-system upgrades that can roll back if something goes wrong. APFS also handles the peculiarities of flash, such as the cost of overwriting, more gracefully than its predecessor. Its main limitation is that it is proprietary and largely confined to Apple platforms, so exchanging drives with Windows or Linux machines usually means using exFAT instead.
+
+| Feature | ext4 | NTFS | APFS |
+| --- | --- | --- | --- |
+| Primary platform | Linux | Windows | macOS and iOS |
+| Crash recovery | Journal (ordered by default) | Metadata journal (log file) | Copy-on-write, no journal |
+| Snapshots | Not built in | Via shadow copies layer | Built in, space-efficient |
+| File cloning | Limited (reflink in newer kernels for some setups) | Block cloning on newer Windows Server | Built in and widely used |
+| Encryption | Per-directory | Per-file (EFS) plus BitLocker volume | Native, per-volume and per-file keys |
+| Permissions model | Unix mode bits and ACLs | Rich access control lists | Unix mode bits and ACLs |
+| Max file size | 16 TiB | 16 TiB and beyond with large clusters | 8 EiB theoretical |
+| Designed for | General purpose, HDD and SSD | General purpose, HDD era | Flash and SSD first |
+
+## Copy-on-write, checksums and the next generation
+
+Beyond the big three, a family of file systems built around copy-on-write and checksumming, notably ZFS and Btrfs, shows where design is heading. In these systems, data is never overwritten in place; modified blocks are written to new locations, and checksums stored alongside the metadata let the file system detect silent corruption, the gradual bit rot that can afflict stored data. When redundant copies exist, the file system can repair damaged blocks automatically, something neither ext4 nor NTFS nor APFS attempts for user data. Snapshots and clones fall out naturally from copy-on-write, and integrated volume management removes the need for separate partitioning and RAID layers.
+
+These features come with costs: more metadata writes, greater complexity, and a need for care with features such as deduplication that can consume large amounts of memory. The mainstream file systems have absorbed the most valuable ideas gradually, as APFS shows, while servers and storage appliances increasingly choose ZFS or Btrfs where data integrity matters most. The trend across all designs is the same: assume crashes happen, assume hardware silently corrupts, and structure every write so the volume is always either in the old state or the new state, never in between.
+
+## Choosing a file system in practice
+
+For most people the choice is made by the operating system: ext4 or Btrfs on Linux, NTFS on Windows system drives, APFS on Apple devices. The decision becomes interesting for external and removable media. exFAT is the universal exchange format, readable and writable almost everywhere and free of the 4-gigabyte file-size limit that cripples FAT32, though it lacks journaling and permissions. For a Linux-only external drive, ext4 preserves permissions and robustness. For a drive shared between Windows and Linux, NTFS works well now that Linux support is mature. And whatever the format, a file system is not a backup: journaling and copy-on-write protect against crashes, not against deletion, theft or ransomware, so important data still needs copies elsewhere.
+
+## Frequently asked questions
+
+### What is the difference between a file and a directory?
+
+In most file systems a directory is a special file whose contents map names to inodes or records. A regular file's inode holds its size, permissions and block pointers, while the name lives in the parent directory. This is why renaming is instant, why hard links can give one file several names, and why a file's data survives until its last name is removed and no program holds it open.
+
+### What does journaling actually protect against?
+
+Journaling protects the file system's own metadata from being left half-updated when power fails or the system crashes. By writing intended changes to a log first and replaying that log at the next mount, the volume returns to a consistent state quickly. It does not guarantee that recently written file contents reached the disk; applications must flush explicitly when durability matters.
+
+### Why can my computer not read a drive formatted on another system?
+
+Each operating system natively supports its own file systems and only some others. Windows cannot read ext4 or APFS without extra software, macOS reads NTFS but does not write it natively, and Linux handles most formats well. For drives that move between systems, exFAT is the common denominator, trading journaling and permissions for universal compatibility.
+
+### Does fragmentation still matter on an SSD?
+
+Far less than on a spinning disk, because flash has no moving read head and random access is fast. Fragmentation can still add metadata overhead, and free-space management matters for write performance and wear, which is why TRIM support and sensible allocation policies remain important. Traditional defragmentation is unnecessary and even counterproductive on SSDs.
+
+### What is a snapshot, and how is it different from a backup?
+
+A snapshot is a point-in-time view of a volume that shares unchanged blocks with the live data, so it is created instantly and grows only as files change. It is excellent for rolling back a bad update or recovering a deleted file. But a snapshot lives on the same device, so it does not protect against drive failure, theft or ransomware the way a separate backup copy does.
+
+## Conclusion
+
+A file system is the contract between human organisation and physical storage. Blocks hold the bytes, inodes and records describe the files, directories provide the names, and allocation policies decide where everything goes. Journaling and copy-on-write solve the crash problem in two different ways, one by logging intentions and replaying them, the other by never overwriting anything live. ext4 embodies conservative, battle-tested reliability for Linux; NTFS brings a rich, database-like metadata model and expressive permissions to Windows; APFS shows what a file system designed purely for flash, encryption, clones and snapshots looks like. Newer copy-on-write designs with checksums push further, detecting and repairing silent corruption. Whichever one your devices use, the principles are the same, and understanding them turns mysterious behaviours, instant renames, fast crash recovery, unreadable foreign drives, into predictable consequences of elegant engineering.
+
+## Continue reading
+
+Explore related guides: [Operating Systems Explained: Processes, Memory and Scheduling](/MachineAcademy/posts/operating-systems-explained-processes-memory/), [Databases Explained: SQL vs NoSQL Complete Guide](/MachineAcademy/posts/databases-sql-vs-nosql-complete-guide/), [Data Structures Every Developer Should Master](/MachineAcademy/posts/data-structures-every-developer-should-master/).
+
+<ToolBox tools={['json-formatter', 'text-diff', 'find-and-replace', 'word-counter', 'case-converter']} />

@@ -1,0 +1,120 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How 5G Works: Spectrum, Small Cells and Network Slicing
+
+Fifth-generation mobile networks, universally shortened to 5G, are usually sold with two numbers: download speeds measured in gigabits per second and latency measured in single-digit milliseconds. Those numbers are real under the right conditions, but they describe the least interesting part of the technology. 5G is better understood as a redesign of the entire mobile system, from the radio waves that reach your phone to the software-defined core network that decides where your traffic goes, what priority it receives, and which virtual network it belongs to. It was designed not only for faster phones, but for factories full of robots, cities full of sensors, vehicles that talk to infrastructure, and applications that cannot tolerate the delays and unpredictability of earlier generations.
+
+This guide explains how 5G actually works. It covers the spectrum bands 5G uses and why they behave so differently, the new radio interface called NR, massive MIMO antennas and beamforming, why small cells are scattered through dense cities, how the 5G core differs from the 4G core, and how network slicing and edge computing let one physical network behave like many specialised ones. It also explains what happens when your phone connects, where the headline speeds and latency figures come from, and what limits 5G in practice, from building materials to backhaul capacity to the economics of covering rural areas.
+
+## From 1G to 5G: what each generation changed
+
+Mobile generations are defined less by marketing than by standards published by the 3GPP, the partnership of standards bodies that specifies cellular technology. First-generation networks in the 1980s were analogue voice systems. 2G digitised voice and added text messaging. 3G brought meaningful mobile data and the first smartphone era. 4G, built around LTE and an all-IP packet core, made mobile broadband fast and flat enough that streaming video, ride-hailing, and app stores could assume connectivity almost everywhere. Each generation roughly multiplied data rates by an order of magnitude while also changing the architecture underneath.
+
+5G continues that pattern but widens the brief. The International Telecommunication Union described three broad families of use cases. Enhanced mobile broadband is the familiar one: faster, higher-capacity connections for people. Ultra-reliable low-latency communication targets applications such as industrial control and remote operation, where a message arriving late or not at all is worse than a message arriving slowly. Massive machine-type communication targets enormous numbers of low-power devices, such as meters and sensors, that send small amounts of data infrequently and need batteries that last for years. No single radio setting serves all three well, so 5G is deliberately flexible: the same standard can be configured for a stadium full of phones uploading video or a warehouse full of sensors whispering a few bytes an hour.
+
+<Callout title="5G is a system, not just a faster radio">
+  The radio link between phone and tower is only the visible edge of 5G. The deeper changes are a cloud-native core network, software-defined functions, network slicing, and edge computing, which together let operators offer different performance guarantees to different kinds of traffic on the same infrastructure.
+</Callout>
+
+## Spectrum: low band, mid band and millimetre wave
+
+All wireless communication is a negotiation with physics, and spectrum is where that negotiation starts. Radio frequencies have opposing virtues. Lower frequencies travel farther, bend around obstacles better, and penetrate walls more easily, but there is only a limited amount of low-frequency spectrum, so capacity is constrained. Higher frequencies offer vast amounts of bandwidth, which means enormous potential data rates, but the waves are easily blocked by buildings, foliage, rain, and even a human hand, and they fade quickly with distance. 5G uses three broad ranges, and much of the confusion about 5G performance comes from which range a given network is using.
+
+Low-band 5G, typically below 1 GHz, reuses frequencies similar to those long used for broadcasting and earlier mobile generations. It covers wide areas from tall towers and works well indoors, which makes it ideal for rural coverage and as a coverage layer in cities. Its speeds, however, are often only modestly better than good 4G, because the available channel widths are narrow. Mid-band spectrum, roughly 1 to 6 GHz and especially the 3.3 to 4.2 GHz range used in many countries, is widely regarded as the sweet spot: channels of 80 to 100 MHz or more deliver several hundred megabits per second to over a gigabit, while propagation is still good enough for macro towers to cover neighbourhoods. Millimetre wave, above 24 GHz, offers channels of 400 MHz to 800 MHz and peak rates of multiple gigabits, but cells shrink to a few hundred metres outdoors and far less indoors, so it suits stadiums, airports, dense downtown blocks, and fixed wireless links rather than blanket coverage.
+
+Spectrum is also a regulatory and economic resource. Governments auction or assign licences, operators pay heavily for them, and the amount and type of spectrum an operator holds in a country shapes the network it can build. Two phones both displaying a 5G icon may be connected to networks with wildly different capacity simply because one is on a narrow low-band channel and the other on a wide mid-band channel. The icon tells you the generation of the technology, not the quality of the connection you will experience.
+
+## The 5G radio: NR, OFDM and flexible numerology
+
+The radio interface of 5G is called NR, for New Radio. Like LTE before it, NR uses orthogonal frequency-division multiplexing, or OFDM, which splits a wide channel into many narrow subcarriers, each carrying a small stream of data. OFDM is robust against multipath, the phenomenon where radio waves bounce off buildings and arrive at slightly different times, because each subcarrier changes slowly enough that echoes can be absorbed. On top of OFDM, NR adds flexibility that LTE lacked. The spacing between subcarriers can vary, a feature called flexible numerology: wider spacing means shorter symbols, which suits high frequencies and low-latency services, while narrower spacing suits lower frequencies and wide-area coverage.
+
+NR also supports much wider channels than LTE, up to 100 MHz below 6 GHz and 400 MHz in millimetre wave, and it can aggregate multiple channels together. Modulation schemes up to 256-QAM pack more bits into each symbol when signal quality is high, and fall back to more robust schemes when it is not. This constant adaptation is why mobile speeds fluctuate so much: the network and phone continuously measure channel quality and choose the fastest encoding the current conditions can support, sometimes changing many times per second as you move, turn a corner, or put the phone in a pocket. Coding, in the form of LDPC codes for data and polar codes for control information, adds redundancy so that errors can be corrected without retransmission, trading some capacity for reliability.
+
+## Massive MIMO and beamforming
+
+Perhaps the most visible change at the tower is the antenna. Traditional base stations used a handful of antenna elements and broadcast energy broadly across a sector. 5G base stations, especially in mid-band and millimetre wave, use massive MIMO: arrays of dozens or hundreds of antenna elements, each with its own radio chain, coordinated by signal processing. MIMO, multiple-input multiple-output, means using multiple antennas at both ends to send several independent data streams simultaneously over the same frequencies, multiplying capacity when the channel supports it. Your phone typically has four receive antennas for these streams, which is one reason antenna design inside a thin glass slab is such a difficult engineering problem.
+
+Beamforming is the companion technique. By adjusting the phase of the signal at each antenna element, the array can constructively combine waves in a chosen direction and cancel them elsewhere, forming a focused beam toward a particular user. In millimetre wave, where signals are fragile, beamforming is essential just to close the link, and beams must be tracked as the user moves. In mid-band, beamforming improves signal quality and lets the same spectrum be reused for users in different directions. The result is that a modern 5G site does not illuminate a whole neighbourhood uniformly; it paints many narrow, constantly moving beams at individual devices, which also means average exposure and interference patterns differ from the simple broadcast model people imagine.
+
+<Callout title="Why mid-band matters most">
+  For most people, the 5G experience that feels like a genuine step beyond 4G comes from mid-band spectrum combined with massive MIMO. Low band gives coverage, millimetre wave gives spectacular peaks in small areas, but mid-band gives the balance of capacity and reach that networks can deploy widely.
+</Callout>
+
+## Small cells and densification
+
+Higher frequencies and higher capacity both push networks toward smaller cells. A macro tower on a rooftop or mast covers a wide area with high power. A small cell is a low-power base station mounted on a lamppost, building wall, or ceiling, covering perhaps a street, a floor, or a venue. Because radio capacity is shared among everyone in a cell, shrinking cells and adding more of them is the classic way to increase total capacity: the same spectrum is reused in more places at once. This process, densification, is why dense city centres sprout antennas on street furniture, and why indoor systems increasingly use distributed antennas or dedicated small cells rather than relying on an outdoor tower penetrating concrete and coated glass.
+
+Densification has costs beyond the radios themselves. Every small cell needs power and backhaul, the connection carrying its traffic back to the core network, ideally fibre. Installing fibre to thousands of street sites is slow and expensive, and permissions, landlords, and municipal rules matter as much as engineering. Integrated access and backhaul, where a 5G link itself carries backhaul for another cell, can help where fibre is unavailable. The practical speed of 5G rollout in many cities has been determined less by radio technology than by civil works: digging, permits, power, and fibre. It also explains why coverage maps can look complete while indoor performance in a particular building remains poor.
+
+## The 5G core: standalone, non-standalone and software functions
+
+Behind the radios sits the core network, which authenticates devices, manages mobility as you move between cells, routes traffic to the internet or private networks, applies policy and charging, and sets up the data sessions your apps use. Early 5G deployments were mostly non-standalone: NR radios were added, but they anchored to the existing 4G LTE core, with LTE often handling control signalling. This let operators launch 5G coverage quickly and cheaply, but it limited new features. Standalone 5G uses the new 5G core, and only standalone networks fully deliver slicing, the new quality-of-service model, and the lowest latencies.
+
+The 5G core is designed as a set of cloud-native network functions communicating through service-based interfaces, essentially microservices running on general-purpose servers rather than bespoke telecom appliances. Functions such as the access and mobility management function, session management function, and user plane function can be scaled, placed, and upgraded independently. The user plane function, which forwards your actual data, can be placed close to users at the edge of the network, while control functions run centrally. This separation of control and user planes, inherited from late 4G, is what makes flexible traffic routing possible: a session can break out to the internet locally in the city where you are, instead of being hauled to a distant central gateway and back, which was a major source of latency in older architectures.
+
+## Network slicing and quality of service
+
+Network slicing is the feature most often cited as transformative, and also the one most dependent on standalone cores and business arrangements. A slice is a logical, end-to-end virtual network with defined characteristics, running over shared physical infrastructure. One slice might guarantee low latency and high reliability for a port's automated cranes. Another might offer high throughput for consumer broadband. A third might connect millions of meters with strict limits on signalling. Slices can have different routing, security policies, and service-level agreements, and a device can use several slices at once for different applications, so a work application and a streaming app on the same phone follow different logical networks.
+
+Underneath slicing sits a more granular quality-of-service framework. 5G defines QoS flows with identifiers that specify packet delay budgets, error rates, and guaranteed or non-guaranteed bit rates. The radio scheduler at the base station, which decides every millisecond which users get which resources, uses these parameters to prioritise delay-sensitive traffic over bulk downloads. This is a profound change from best-effort internet thinking: cellular networks have always scheduled centrally, and 5G extends that scheduling with richer guarantees. Whether those guarantees are offered to ordinary consumers, sold to enterprises, or used internally by operators is a commercial and regulatory question, but the technical machinery is built into the standard.
+
+## Edge computing and latency
+
+Latency is the time for a packet to travel and return, and it has several components: radio scheduling and transmission, transport through backhaul, processing in the core, travel across the internet to a server, and the server's own response time. 5G attacks each component. Shorter transmission intervals and flexible numerology reduce radio delay. Local breakout and edge user-plane functions shorten transport. Multi-access edge computing places application servers in or near the operator's edge facilities, so a game, augmented-reality service, or factory controller can respond from a few kilometres away instead of a distant data centre. Physics still applies: light in fibre travels about 200 kilometres per millisecond, so no radio improvement can make a server on another continent feel local.
+
+Real-world 5G latency to a nearby server is often in the 10 to 30 millisecond range, better than typical 4G but far from the one-millisecond figures in marketing, which refer to idealised radio-interface targets for specialised services. For most consumer applications, the improvement that matters is consistency under load: a well-built 5G network with ample mid-band capacity keeps latency stable when a stadium empties or a train arrives, where a congested 4G cell would stall. Reliability features such as duplicated transmission over multiple paths exist for industrial users willing to pay for them, at the cost of using more radio resources per packet.
+
+## What happens when your phone connects
+
+When you switch on a 5G phone, it scans for cells, synchronises to the strongest suitable one, and reads broadcast system information describing the network and how to access it. It then performs random access, authenticates using credentials on the SIM or eSIM, and registers with the core, which checks the subscription and establishes security keys so that signalling and data are encrypted over the air. When an app sends traffic, the phone requests resources, the base station scheduler grants slots in time and frequency, and data flows through the user plane function toward its destination. As you move, the network measures neighbouring cells and hands the connection over, ideally without interruption. In non-standalone mode, much of this control conversation happens over LTE while NR carries data; in standalone mode, NR and the 5G core handle everything.
+
+The table below summarises the main spectrum ranges and their roles.
+
+| Spectrum range | Typical frequencies | Coverage per site | Typical experience | Main role |
+| --- | --- | --- | --- | --- |
+| Low band | Below 1 GHz | Many kilometres | Modest improvement over 4G | Wide-area and rural coverage |
+| Mid band | 1 to 6 GHz, often 3.5 GHz | Hundreds of metres to a few kilometres | Hundreds of Mbps to over 1 Gbps | Capacity layer for cities and suburbs |
+| Millimetre wave | 24 GHz and above | A few hundred metres outdoors | Multi-gigabit peaks, fragile indoors | Venues, dense hotspots, fixed wireless |
+
+## Private 5G, fixed wireless and the internet of things
+
+Two of the most successful early 5G uses are not phones at all. Fixed wireless access uses 5G to deliver home broadband through a router with a SIM, competing with cable and fibre where those are absent or expensive; operators with abundant mid-band or millimetre-wave spectrum have signed up millions of households this way. Private 5G networks serve factories, mines, ports, and campuses, where an organisation runs its own cells and core, or a dedicated slice of a public network, to connect machines with predictable performance and keep data on site. For massive IoT, related technologies such as NB-IoT and LTE-M continue alongside 5G, and 5G NR includes reduced-capability device classes, often called RedCap, for wearables and industrial sensors that need more than NB-IoT but far less than a phone.
+
+## Limitations and honest expectations
+
+5G does not repeal economics or physics. Millimetre wave will never blanket a country. Mid-band capacity is shared, so speeds fall as adoption rises unless operators keep densifying and adding spectrum. Uplink capacity, important for creators, cameras, and cloud backup, is typically far lower than downlink because phones transmit at low power and networks allocate more resources to downloads. Battery consumption can rise when a phone constantly searches for weak 5G or holds millimetre-wave beams. Security improved in the standard, with better subscriber identity protection and authentication options, but networks remain complex software systems with supply-chain and configuration risks. And the most ambitious promises, ubiquitous slicing and guaranteed latency for everyone, depend on standalone cores, edge facilities, device support, and business models that are still maturing.
+
+None of this makes 5G a failure. Judged as infrastructure, it is a substantial upgrade: more capacity where people gather, better performance under load, a software core that can evolve, and tools for industries that 4G could not serve well. Judged as magic, it disappoints, because no generation of mobile technology has ever delivered its laboratory peaks to every user everywhere. The sensible way to evaluate a 5G network is by spectrum, density, and core: how much mid-band does the operator hold, how many sites serve your area, is the core standalone, and how close is the traffic breakout. Those four questions predict your experience far better than the icon on the screen.
+
+## Frequently asked questions
+
+### Why is my 5G sometimes slower than 4G?
+
+Because the 5G icon indicates the technology, not the capacity. A narrow low-band 5G channel, a congested cell, a weak signal forcing robust low-rate encoding, or a non-standalone connection anchored to a busy LTE layer can all be slower than a wide, lightly loaded 4G carrier. Speed depends on spectrum width, signal quality, cell load, and backhaul, whichever generation is in use.
+
+### What is the difference between standalone and non-standalone 5G?
+
+Non-standalone 5G adds NR radios to a 4G core, using LTE for control signalling, which speeds deployment but limits new features. Standalone 5G uses the new 5G core with NR handling both control and data. Slicing, advanced quality of service, and the lowest latencies require standalone, which operators have been rolling out progressively after initial non-standalone launches.
+
+### Is millimetre-wave 5G dangerous or easily blocked?
+
+Millimetre waves are non-ionising radio waves, like other mobile frequencies, and networks operate within international exposure limits; the beams are narrow and power at the user is low. They are, however, easily blocked by walls, coated glass, foliage, and even hands, which is why millimetre wave works best outdoors in dense areas, in venues with indoor systems, and for fixed links with carefully placed antennas.
+
+### What is network slicing in simple terms?
+
+Network slicing divides one physical network into multiple logical networks, each tuned for a purpose. A slice for factory robots can guarantee low delay and high reliability, a slice for phones can maximise throughput, and a slice for sensors can support huge numbers of quiet devices. Each slice can have its own routing, security, and service guarantees while sharing the same towers and core hardware.
+
+### Will 5G replace fibre broadband at home?
+
+For some households, fixed wireless 5G is already a good substitute, especially where fibre is unavailable. But fibre offers far more capacity per home, symmetric speeds, and stable performance that does not depend on shared radio conditions. In dense areas, fibre remains the stronger long-term medium, while 5G excels at mobility, rapid deployment, and serving places fibre has not reached.
+
+## Conclusion
+
+5G works by combining three ingredients: more and higher spectrum, smarter radios, and a software-defined core. Low band provides reach, mid band provides the capacity most users feel, and millimetre wave provides extreme peaks in small areas. Massive MIMO and beamforming squeeze far more from every megahertz, small cells reuse spectrum across dense places, and the standalone core with slicing, quality-of-service flows, and edge computing lets one network offer different guarantees to different traffic. The limits are equally clear: shared capacity, fragile high frequencies, the cost of fibre and sites, and the slow maturation of standalone features. Understanding those mechanics turns 5G from a marketing icon into an engineering system you can evaluate, and explains both its genuine advances and the gap between headline numbers and everyday experience.
+
+## Continue reading
+
+Explore related guides: [How the Internet Actually Works](/MachineAcademy/posts/how-the-internet-actually-works/), [How GPS Works: Satellites and Trilateration](/MachineAcademy/posts/how-gps-works-satellites-trilateration/), [How Load Balancers and CDNs Work](/MachineAcademy/posts/how-load-balancers-and-cdns-work/).
+
+<ToolBox tools={['data-size-converter', 'dns-lookup', 'website-status-checker', 'url-parser', 'json-formatter']} />

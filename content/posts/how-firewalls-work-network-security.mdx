@@ -1,0 +1,116 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Firewalls Work: Packet Filtering, Stateful Inspection and Beyond
+
+Every network that matters has a boundary, and at that boundary sits a device or program deciding which traffic may cross and which may not. That decision point is a firewall. The name comes from construction, where a fire wall stops flames spreading between sections of a building, and the networking version does the analogous job for packets: it contains damage, enforces a policy about who may talk to whom, and gives administrators one place to observe and control the conversation between a trusted inside and an untrusted outside. Despite decades of predictions that firewalls would become obsolete, they remain one of the most deployed security controls in the world, now appearing as hardware appliances, cloud services, host software, and features inside every home router.
+
+This guide explains how firewalls actually work. It starts with packet filtering, the original and still fundamental mechanism, then moves through stateful inspection, network address translation, application-layer gateways and proxies, and modern next-generation firewalls that identify applications and users rather than just ports. It covers where firewalls are placed, how rules are written and why rule order matters, what firewalls cannot see in an encrypted world, and the common ways firewall policies fail in practice. The goal is a mental model precise enough to configure a firewall sensibly and to understand its limits.
+
+## The core idea: a policy enforcement point
+
+A firewall is best understood not as a product but as a policy enforcement point placed where traffic must pass. It examines packets, and often whole connections and application sessions, compares them against a ruleset written by administrators, and applies a verdict: allow, drop silently, reject with an error, log, or pass to deeper inspection. The power of the idea comes from placement. If all traffic between two zones must flow through the firewall, then policy written in one place governs the whole boundary, and anything not explicitly permitted can be denied by default.
+
+That default-deny principle is the foundation of sound firewalling. A permissive starting point, where everything is allowed except known-bad traffic, fails because the set of bad traffic is unknowable. A restrictive starting point, where nothing is allowed except explicitly approved flows, fails safe: mistakes break connectivity visibly rather than silently exposing services. Almost every serious firewall methodology reduces to enumerating the legitimate conversations a network needs, permitting exactly those, logging the rest, and reviewing the rules as the network changes. The technology described below exists to make that enumeration expressive enough to match real applications.
+
+<Callout title="Default deny is the whole philosophy">
+  A firewall that allows everything except what is listed as bad will always miss something. A firewall that denies everything except what is listed as necessary turns unknown traffic into a visible problem instead of a silent exposure. Nearly all good firewall practice follows from choosing the second default.
+</Callout>
+
+## Packet filtering: headers and rules
+
+The earliest firewalls, in the late 1980s, were packet filters. They examined each packet independently, looking at header fields: source and destination IP addresses, source and destination ports, and the protocol, such as TCP, UDP, or ICMP. A rule might say that packets from the internet to a web server on TCP port 443 are allowed, packets from the internet to internal database servers are denied, and packets from the internal network to anywhere are allowed. Rules are evaluated in order, typically first match wins, and a final implicit rule denies whatever matched nothing. Packet filtering is fast and simple, and it still happens inside every modern firewall and operating system kernel.
+
+Its weakness is context. A stateless packet filter cannot tell whether an incoming packet is part of a conversation an internal user started or an unsolicited probe, except by crude heuristics such as allowing packets to high-numbered ports or inspecting TCP flags. It also cannot understand applications: port 443 usually means HTTPS, but anything can run over any port, and a single application may use many ports, some chosen dynamically. FTP historically broke packet filters by opening separate data connections on negotiated ports. These limitations drove the next major step, remembering connections.
+
+## Stateful inspection: remembering conversations
+
+Stateful inspection, commercialised in the early 1990s and now universal, adds a connection table. When an internal host opens a TCP connection to an external server, the firewall records the addresses, ports, protocol, and TCP state, and automatically permits the return traffic belonging to that connection while continuing to block unsolicited inbound packets. For UDP, which has no handshake, the firewall creates a pseudo-state entry when it sees an outbound datagram and allows replies from the expected peer for a limited time. ICMP errors related to existing flows can be admitted similarly. The ruleset shrinks dramatically: instead of writing rules for both directions of every conversation, administrators describe who may initiate connections, and the state table handles the rest.
+
+State tracking also adds security checks. The firewall can verify that TCP packets fit the expected sequence and flag patterns for the connection's stage, dropping spoofed or out-of-state packets that might be scanning or injection attempts. Timeouts expire idle entries so the table does not fill with dead connections, and administrators tune those timeouts for long-lived sessions such as database connections or SSH. The state table is also a resource attackers can target: flooding a firewall with connection attempts can exhaust its table, which is why rate limiting, SYN cookies, and capacity planning are part of serious deployments. Home routers perform a simple version of stateful inspection, which is why unsolicited inbound connections to your laptop normally fail even though you never configured anything.
+
+## Network address translation: the accidental firewall
+
+Network address translation, NAT, was invented to stretch scarce IPv4 addresses, letting many internal hosts share one public address by rewriting source addresses and ports on outbound packets and reversing the rewrite on replies. NAT is not a security mechanism by design, but it has a firewall-like side effect: because inbound packets need an existing translation entry to know where to go, unsolicited inbound traffic has nowhere to be delivered and is dropped. Generations of home and small-office networks gained meaningful protection from this behaviour alone.
+
+It is important not to confuse the two functions. NAT decides how addresses are rewritten; firewall policy decides what is permitted. A properly configured firewall protects networks with public addresses, including IPv6 networks where NAT is usually absent, by explicitly denying unsolicited inbound traffic. Conversely, port forwarding rules that punch inbound paths through NAT for games, cameras, or servers deliberately create exposure, and each such rule deserves the same scrutiny as a firewall rule, because that is what it is. In cloud environments, security groups and network access control lists play the packet-filtering and stateful roles for virtual machines, while NAT gateways handle address translation separately.
+
+## Application-layer gateways and proxies
+
+Some firewalls go further and terminate the application protocol itself. An application-layer gateway, or proxy firewall, accepts a connection from the client, inspects the application requests, such as HTTP methods and URLs, DNS queries, or email commands, and then opens its own connection to the destination if policy allows. Because the proxy speaks the protocol, it can enforce rules a packet filter cannot express: allow web browsing but block file uploads, permit DNS queries only to approved resolvers, strip dangerous email attachments, or require authentication before any outbound access. Web proxies and secure web gateways are descendants of this idea, as are the reverse proxies and web application firewalls that protect servers.
+
+The costs are performance, complexity, and protocol coverage. A proxy must understand each protocol it handles, adds latency, and becomes a point where encrypted traffic creates a dilemma. With HTTPS now the default for the web, a proxy that does not intercept TLS can see only the destination and some handshake metadata, not the URLs or content inside. TLS interception, where the organisation installs a trusted certificate authority on managed devices and the proxy decrypts, inspects, and re-encrypts traffic, restores visibility but raises privacy, legal, and compatibility issues, and breaks applications that pin certificates. Modern firewall design is largely a negotiation with encryption: how much inspection is possible, lawful, and worth the friction.
+
+<Callout title="Encryption changed what firewalls can see">
+  When most traffic was plaintext, a firewall could read application content as it passed. With TLS everywhere, a network firewall typically sees addresses, ports, timing, sizes, and some handshake metadata, but not content, unless it performs TLS interception with a certificate authority installed on the endpoints. Endpoint and identity-based controls grew in importance as a direct result.
+</Callout>
+
+## Next-generation firewalls: applications, users and threats
+
+Next-generation firewalls, a category that emerged in the late 2000s, combine stateful inspection with application identification, user identity, and integrated threat prevention. Instead of trusting port numbers, the firewall classifies traffic by its actual application using signatures, protocol decoding, and heuristics, so policy can allow a sanctioned file-sharing service while blocking an unsanctioned one running over the same port 443. Integration with directory services lets rules reference users and groups, so access to a finance server can be limited to the finance group regardless of which device or address they use. Built-in intrusion prevention, malware scanning, URL filtering, and DNS security check allowed traffic for known exploits, malicious domains, and command-and-control patterns.
+
+These features come with real operational weight. Application identification requires constant signature updates as applications change. Deep inspection consumes CPU, so throughput with all features enabled can be a fraction of the headline packet-filtering rate, a specification trap that has surprised many buyers. False positives can break business applications, tempting administrators to widen rules until the expensive features are effectively bypassed. The lesson is not that next-generation features are useless, they are often valuable, but that a firewall's real capability is the policy its operators can sustain, not the feature list on the datasheet.
+
+## Host firewalls, cloud firewalls and segmentation
+
+Firewalls do not only sit at the internet edge. A host-based firewall runs on the endpoint itself, in the operating system or an agent, and controls traffic to and from that machine. Host firewalls see the process making a connection, which network devices cannot, and they protect laptops on untrusted café networks where no perimeter exists. Windows Defender Firewall, macOS's firewall, and Linux's nftables and iptables are examples. In cloud platforms, security groups act as stateful host-level firewalls attached to virtual network interfaces, and their default-deny behaviour is a major reason cloud servers are not automatically exposed the moment they launch.
+
+Inside large networks, firewalls segment zones from each other: user workstations separated from servers, servers separated from databases, operational technology separated from office IT, payment systems isolated to satisfy compliance rules. Segmentation limits lateral movement, so compromising one workstation does not grant network reachability to everything else. The zero-trust movement generalises this thinking, arguing that location inside a perimeter should grant no implicit trust and that every access should be authenticated, authorised, and encrypted based on identity and device posture. In practice, zero trust and firewalls are complements: identity-aware proxies and micro-segmentation enforce policy closer to each workload, while network firewalls still guard boundaries, filter bulk traffic, and provide visibility.
+
+## Writing rules that age well
+
+Rule quality determines whether a firewall protects or merely decorates. Good rules are specific: named objects for hosts and groups instead of raw addresses scattered through the policy, the narrowest destination and service that satisfy the business need, comments explaining why the rule exists and who requested it, and logging enabled at least for denied traffic and sensitive allows. Rules are ordered deliberately, with specific rules before general ones, because first-match evaluation means a broad allow placed early silently shadows every careful restriction below it. Periodic review removes rules for decommissioned servers and departed projects, since stale allows are a common audit finding and a real exposure.
+
+The table below compares the main firewall types.
+
+| Firewall type | What it examines | Strengths | Limitations |
+| --- | --- | --- | --- |
+| Packet filter | IP addresses, ports, protocol per packet | Fast, simple, predictable | No connection context, trusts port numbers |
+| Stateful inspection | Connection table plus headers | Handles return traffic, blocks unsolicited inbound | Still blind to application content |
+| Application proxy | Full application protocol requests | Fine-grained control, authentication, content checks | Latency, protocol coverage, TLS interception issues |
+| Next-generation | Applications, users, threats, URLs, DNS | Policy by app and identity, integrated prevention | Cost, complexity, throughput with features on |
+| Host or cloud security group | Traffic at the endpoint or virtual interface | Protects anywhere, sees local context | Must be managed on every host or workload |
+
+## What firewalls cannot do
+
+A firewall enforces network policy; it does not make the traffic it allows safe. If a web server is permitted to receive HTTPS from the internet, attacks delivered inside valid HTTPS requests reach the server, and stopping them is the job of patching, secure code, and possibly a web application firewall. If users may browse the web, malware downloaded over allowed connections must be caught by endpoint protection, browser isolation, DNS filtering, or user judgement. Phishing arrives through allowed email and allowed web traffic. Data exfiltration can hide inside permitted protocols, including DNS tunnelling and uploads to legitimate cloud storage, which is why egress policy, restricting where internal systems may initiate connections to, matters as much as ingress filtering and is often neglected.
+
+Firewalls also cannot fix identity failures. Stolen credentials used over an allowed VPN or remote-access path look like legitimate traffic to a packet filter, which is why multi-factor authentication, device certificates, and conditional access sit alongside firewalling in any modern design. Nor can a firewall protect traffic that never passes through it: a laptop on a home network, a phone on mobile data, a cloud workload in an account nobody inventoried. Shadow IT and unmanaged cloud resources bypass boundaries entirely. The honest summary is that firewalls are necessary, foundational, and insufficient, one layer in a defence-in-depth strategy whose other layers cover the cases the firewall structurally cannot see.
+
+## Common failure modes
+
+Most firewall failures are administrative rather than technological. Rules added temporarily during an incident and never removed. Any-any rules justified as debugging aids. Management interfaces exposed to the internet with weak credentials, turning the guard into the entry point. Firmware left unpatched for years, even though firewall vulnerabilities are actively exploited precisely because the device is internet-facing and trusted. Logging disabled or sent nowhere, so the first sign of trouble is a ransom note rather than an alert. Flat internal networks where the perimeter firewall is strong and everything behind it can reach everything else. Each failure mode has the same remedy: inventory, least privilege, patching, logging, segmentation, and review, applied continuously rather than at installation time.
+
+Performance and availability deserve the same discipline. Firewalls are usually deployed in high-availability pairs so that hardware failure or a software upgrade does not disconnect the organisation, and state synchronisation between the pair prevents existing connections dropping during failover. Capacity planning must consider connections per second and state-table size, not only throughput, because modern applications open many short connections. Change management matters too: a single erroneous rule can cut off a business or open it to the world, so changes are reviewed, scheduled, backed up, and tested, with a known-good configuration ready to restore.
+
+## Frequently asked questions
+
+### What is the difference between a firewall and antivirus software?
+
+A firewall controls network traffic based on policy about addresses, ports, connections, applications, and users. Antivirus or endpoint protection examines files and behaviour on a device to detect malware. They address different layers: the firewall decides which conversations may happen, while endpoint protection judges whether what arrived through an allowed conversation is harmful. Most environments need both.
+
+### Does my home router already have a firewall?
+
+Almost certainly yes. Home routers typically perform stateful inspection and NAT, blocking unsolicited inbound connections by default while allowing replies to connections your devices initiate. That protection weakens if you enable port forwarding, place a device in a so-called DMZ, or leave UPnP free to open inbound paths automatically, so review those settings and keep router firmware updated.
+
+### Can a firewall stop phishing and malware downloads?
+
+Only partially. A firewall can block known malicious domains and addresses, restrict outbound destinations, and scan some traffic for threats, which stops a share of attacks. But phishing pages and malware are usually delivered over allowed web and email connections, often encrypted, so endpoint protection, email filtering, DNS security, multi-factor authentication, and user awareness carry much of the defence.
+
+### What is a next-generation firewall?
+
+A next-generation firewall combines traditional stateful inspection with application identification, user and group awareness, intrusion prevention, malware and URL filtering, and DNS security in one platform. Policy can therefore reference the actual application and the person using it rather than only IP addresses and ports. The trade-offs are cost, complexity, and reduced throughput when all inspection features are enabled.
+
+### Do I still need a firewall if I use a VPN or zero-trust access?
+
+Yes, in most architectures. A VPN encrypts traffic between a device and a network but does not by itself decide which internal systems that device may reach; firewall rules and segmentation make that decision. Zero-trust designs move enforcement closer to each application and base it on identity, but network firewalls still filter bulk traffic, guard boundaries, and provide visibility. The controls complement rather than replace each other.
+
+## Conclusion
+
+Firewalls work by standing where traffic must pass and applying a default-deny policy with increasing levels of context. Packet filters judge headers, stateful inspection remembers conversations so replies are admitted and unsolicited probes are not, proxies speak the application protocol itself, and next-generation platforms classify applications and users while checking for threats. Host and cloud firewalls move the same idea to the endpoint, and segmentation applies it between internal zones to contain lateral movement. Encryption limits what any network device can see, allowed traffic can still be malicious, and administrative drift quietly undoes good initial policy, so firewalls must sit alongside patching, endpoint protection, strong identity, and logging. Understood that way, the firewall is neither obsolete nor a silver bullet: it is the boundary discipline on which the rest of network security is built.
+
+## Continue reading
+
+Explore related guides: [Cybersecurity Fundamentals: A Complete Guide](/MachineAcademy/posts/cybersecurity-fundamentals-complete-guide/), [How HTTPS and TLS Work: Certificates and the Handshake](/MachineAcademy/posts/how-https-tls-works-certificates-handshake/), [How Phishing Works and How to Stop It](/MachineAcademy/posts/how-phishing-works-and-how-to-stop-it/).
+
+<ToolBox tools={['dns-lookup', 'jwt-decoder', 'base64-encoder', 'url-encoder', 'regex-tester']} />

@@ -1,0 +1,128 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Reinforcement Learning Works: Rewards, Agents and AlphaGo
+
+Most machine learning learns from examples. Show a model enough labelled photographs and it learns to recognise cats; show it enough translated sentences and it learns to translate. Reinforcement learning is different. Nobody hands the learner the correct answer. Instead, a learner called an agent acts in an environment, receives a numerical reward or penalty for what it did, and gradually works out which behaviour earns the most reward over time. It is learning by trial and error, formalised as mathematics and scaled up with neural networks, and it produced some of the most famous results in modern artificial intelligence, from a program that mastered Atari games from raw pixels to AlphaGo, the system that defeated a world champion at Go.
+
+This guide explains how reinforcement learning actually works. It covers the agent-environment loop, states, actions and rewards, the Markov decision process that gives the field its mathematical backbone, value functions and policies, the exploration-exploitation dilemma, and the main families of algorithms, from Q-learning to policy gradients and actor-critic methods. It then looks at deep reinforcement learning, AlphaGo and AlphaZero, reinforcement learning from human feedback, real-world applications, and the hard problems, especially reward design and sample efficiency, that still limit where the technique can be used.
+
+## The agent, the environment and the loop
+
+Reinforcement learning begins with two things: an agent and an environment. The agent is the decision maker, a program, a robot controller, or a game-playing system. The environment is everything outside the agent that it interacts with: a chess board, a simulated physics world, a warehouse floor, or a conversation with a user. Time proceeds in steps. At each step the agent observes the current state of the environment, chooses an action, and the environment responds with a new state and a reward, a single number that says how good or bad that transition was. Then the loop repeats.
+
+That simple loop captures an enormous range of problems. In a board game the state is the position of the pieces, an action is a legal move, and the reward may arrive only at the very end, plus one for a win and minus one for a loss. For a robot arm learning to grasp objects, the state might be camera images and joint angles, actions are motor commands, and reward measures whether the object was lifted. For a data centre cooling controller, the state is temperature and workload readings, actions adjust cooling equipment, and reward is the negative of energy used, so maximising reward means minimising energy. The agent's goal in every case is the same: find a strategy, called a policy, that maximises the total reward accumulated over time, not just the reward on the next step.
+
+This long horizon is what makes reinforcement learning both powerful and difficult. A chess move that sacrifices a piece looks bad immediately and brilliant twenty moves later. A treatment decision, a pricing decision, or a robot's exploratory push may pay off only after many steps, or never. The agent must learn to assign credit for a distant outcome to the earlier actions that caused it, a problem known as credit assignment, and it must do so from rewards that are often sparse, delayed and noisy.
+
+<Callout title="Learning without a teacher">
+  Supervised learning needs labelled examples of correct behaviour. Reinforcement learning needs only a reward signal that scores outcomes. The agent must discover good behaviour itself, which is why it can surpass human experts in games, and also why it can discover strange, unintended ways to collect reward.
+</Callout>
+
+## Markov decision processes: the mathematical frame
+
+The standard formal model is the Markov decision process, or MDP. It consists of a set of states, a set of actions available in each state, transition dynamics that describe how actions move the system between states, a reward function, and a discount factor, usually written as gamma, between zero and one. The Markov property says the current state contains all the information needed to predict what happens next; the future depends on the past only through the present state. When the real problem does not satisfy this exactly, researchers enlarge the state, for example by including a short history of observations, until it approximately does.
+
+The discount factor expresses how much the agent cares about future reward relative to immediate reward. A gamma close to one makes the agent far-sighted, valuing a reward many steps away almost as much as one now. A gamma close to zero makes it myopic, grabbing immediate reward and ignoring consequences. Discounting also keeps infinite-horizon totals mathematically finite and reflects genuine uncertainty: a reward promised far in the future may never arrive. Choosing gamma is a design decision with real behavioural consequences, and in games it is often set very close to one so that winning eventually matters far more than any intermediate score.
+
+An episode is a sequence of states, actions and rewards from a start state to a terminal state, such as one complete game of chess or one attempt at a robot task. Some problems are episodic, with natural endings and resets. Others are continuing, running indefinitely, such as controlling a power grid or a traffic light network. Either way, the objective is to maximise the expected return, the discounted sum of rewards, where the expectation accounts for randomness in the environment and in the agent's own choices.
+
+## Policies and value functions
+
+A policy is the agent's strategy: a rule that maps states to actions, or more generally to probabilities over actions. A deterministic policy always picks the same action in the same state. A stochastic policy samples actions from a distribution, which is useful for exploration and for problems where unpredictability is itself valuable, as in poker or other adversarial settings. The aim of reinforcement learning is to find an optimal policy, one whose expected return is at least as high as any other policy's from every state.
+
+Value functions measure how good states and actions are under a policy. The state-value function, written V(s), is the expected return starting from state s and following the policy thereafter. The action-value function, Q(s, a), is the expected return starting from state s, taking action a first, and following the policy afterwards. These functions satisfy recursive relationships called Bellman equations: the value of a state equals the immediate reward plus the discounted value of the next state, averaged over what might happen. That recursion is the engine of nearly every reinforcement learning algorithm, because it turns the problem of evaluating long-term consequences into a local consistency condition that can be solved iteratively.
+
+Once Q values are known for the optimal policy, acting optimally is trivial: in each state, pick the action with the highest Q value. Much of reinforcement learning therefore reduces to estimating value functions accurately from experience, or, in policy-based methods, to adjusting the policy directly in the direction of higher expected return. The two ideas meet in actor-critic algorithms, which learn both a policy, the actor, and a value function, the critic, that judges the actor's choices and reduces the variance of its updates.
+
+## Exploration versus exploitation
+
+Every reinforcement learning agent faces a fundamental dilemma. Exploitation means using what it already believes is best, taking the action with the highest estimated value. Exploration means trying something else to gather information that might reveal a better option. Exploit too much and the agent may lock onto a mediocre strategy forever, never discovering the excellent one nearby. Explore too much and it wastes time, money or safety on actions it already knows are poor. This exploration-exploitation trade-off is the defining tension of the field, and it has no universal solution, only strategies suited to particular settings.
+
+Simple approaches include epsilon-greedy exploration, where the agent usually takes the best-known action but with small probability epsilon takes a random one, and softmax selection, where action probabilities scale with estimated values. More principled methods use optimism in the face of uncertainty: actions whose values are uncertain get a bonus, so the agent systematically tries things it knows least about, as in upper confidence bound algorithms for bandit problems. In deep reinforcement learning, exploration often comes from noise added to actions, from entropy bonuses that reward randomness in the policy, or from intrinsic motivation, where the agent is rewarded for visiting novel states or for reducing its own prediction error. In games such as Go, exploration during self-play is what allows the system to discover strategies no human had ever tried.
+
+The cost of exploration depends on the domain. In a simulator, a million failed attempts cost only computation. On a real robot, each attempt costs time and risks damage. In a medical or industrial setting, random exploration may be unacceptable altogether, which is why offline reinforcement learning, learning from previously logged data without acting in the environment, has become an important research area. How much an agent may explore, and where, is as much a safety and economics question as an algorithmic one.
+
+<Callout title="The reward is the specification">
+  A reinforcement learning agent optimises exactly the reward it is given, not the intention behind it. Poorly designed rewards produce reward hacking: a boat-racing agent circling to collect points instead of finishing, or a cleaning robot covering a mess rather than removing it. Designing the reward is designing the behaviour.
+</Callout>
+
+## Q-learning and temporal difference learning
+
+The classic algorithm is Q-learning, introduced by Christopher Watkins in 1989. The agent maintains a table of Q values, one for every state-action pair, initially arbitrary. After taking action a in state s, receiving reward r and arriving in state s-prime, it updates its estimate toward the observed outcome: Q(s, a) moves a small step, controlled by a learning rate, toward r plus gamma times the maximum Q value available in the next state. That target uses the best next action regardless of what the agent actually does next, which makes Q-learning an off-policy method: it learns about the optimal policy while behaving according to some exploratory policy.
+
+This update is an instance of temporal difference learning, learning from the difference between a prediction and a later, better-informed prediction, rather than waiting for the final outcome. Temporal difference methods, including TD(lambda) and SARSA, the on-policy cousin of Q-learning that updates toward the value of the action actually taken next, transformed the field because they learn online, step by step, from incomplete episodes. Under suitable conditions tabular Q-learning is guaranteed to converge to the optimal Q values, provided every state-action pair is visited often enough and learning rates decay appropriately. The catch is the table: real problems have astronomically many states. A chess board, a camera image or a robot's sensor readings cannot be tabulated, which is where function approximation, and eventually deep learning, enters.
+
+## Policy gradients and actor-critic methods
+
+An alternative family of algorithms parameterises the policy directly, typically as a neural network that outputs action probabilities, and adjusts its parameters by gradient ascent on expected return. The policy gradient theorem shows that this gradient can be estimated from sampled trajectories: actions that were followed by higher-than-average returns get their probabilities increased, and actions followed by lower returns get decreased. The REINFORCE algorithm is the simplest version, and it works, but its estimates are noisy, because a single trajectory's return depends on luck as well as on the quality of each action.
+
+Actor-critic methods reduce that noise. The critic estimates a value function, and the actor is updated using an advantage estimate: how much better the outcome was than the critic expected from that state. Modern algorithms build on this foundation with various stabilising tricks. Proximal policy optimisation, PPO, limits how far the policy can change in a single update, which makes training far more reliable and has made it a workhorse for robotics, games and language-model fine-tuning. Trust region methods, soft actor-critic, which adds an entropy bonus for exploration, and deterministic policy gradients for continuous action spaces all address particular weaknesses of the basic idea. The landscape is wide, but the core remains: estimate how much better each action was than average, then make good actions more likely.
+
+| Approach | What is learned | Typical strengths | Typical weaknesses |
+| --- | --- | --- | --- |
+| Tabular Q-learning | Q table for every state-action pair | Guaranteed convergence, simple | Impossible for large state spaces |
+| Deep Q-Networks (DQN) | Neural network approximating Q | Learns from raw pixels, Atari breakthrough | Discrete actions, sample hungry, instability |
+| Policy gradients (REINFORCE, PPO) | Policy network directly | Continuous actions, stochastic policies | High variance, sensitive tuning |
+| Actor-critic (A2C, SAC) | Policy plus value function | Lower variance, strong in robotics | Two networks to stabilise |
+| Model-based RL (MuZero style) | Learned model of dynamics plus policy | Far fewer environment interactions | Model errors, planning cost |
+
+## Deep reinforcement learning and the Atari breakthrough
+
+Deep reinforcement learning combines reinforcement learning with deep neural networks that approximate value functions or policies from high-dimensional inputs such as images. The breakthrough came in 2013 and 2015, when DeepMind's Deep Q-Network learned to play Atari 2600 games from raw pixels and score alone, reaching or exceeding human performance on many titles with a single algorithm and no game-specific knowledge. Two engineering ideas made it work. Experience replay stores past transitions in a buffer and trains on random samples from it, breaking the correlations between consecutive steps and reusing each experience many times. A target network, a slowly updated copy of the Q network, stabilises the moving target that Q-learning otherwise chases.
+
+Since then, deep reinforcement learning has mastered increasingly complex domains: real-time strategy in StarCraft II with AlphaStar, capture the flag and other multi-agent games, robotic manipulation in simulation transferred to real hardware, and control problems from plasma confinement in fusion reactors to balloon navigation in the stratosphere. The pattern is consistent. Given a fast, accurate simulator or a game with clear rules and a crisp reward, deep reinforcement learning finds strategies of superhuman quality. Given slow, expensive or dangerous real-world interaction, progress is harder, and sample efficiency, how many interactions learning requires, remains the field's central practical weakness. A human child learns many tasks from a handful of attempts; a deep reinforcement learning agent may need millions.
+
+## AlphaGo, AlphaZero and self-play
+
+Go was long considered beyond computer mastery. Its board has 361 points, the branching factor is around 250 legal moves, and evaluating a position is deeply intuitive. In 2016 DeepMind's AlphaGo defeated Lee Sedol, one of the greatest players in history, by four games to one, playing moves that commentators first thought were mistakes and later recognised as profound. AlphaGo combined deep neural networks, a policy network suggesting promising moves and a value network evaluating positions, with Monte Carlo tree search, a planning method that explores sequences of moves guided by the networks, and it was trained first on human games and then refined by reinforcement learning through self-play.
+
+AlphaZero, published the following year, removed the human data entirely. Starting from random play and knowing only the rules, it learned Go, chess and shogi purely by playing against itself, using a single network that outputs both move probabilities and position value, guided by tree search. Within hours to days of self-play it surpassed AlphaGo and the strongest chess engines. MuZero went further, learning its own internal model of the environment dynamics so it could plan in games where the rules were not given. These systems demonstrated something philosophically striking: in closed domains with perfect simulators and unambiguous rewards, self-play reinforcement learning does not merely match human knowledge, it discovers knowledge humans never had, because it is unconstrained by human habits.
+
+<Callout title="Why self-play works so well">
+  Self-play generates an endless curriculum perfectly matched to the learner's current ability: the opponent is always exactly as strong as the agent itself. Combined with a perfect simulator and an unambiguous win-loss reward, it is close to an ideal reinforcement learning environment, which real-world problems rarely provide.
+</Callout>
+
+## Reinforcement learning from human feedback
+
+The most widely felt application of reinforcement learning today may be in language models. A pretrained language model predicts plausible text, but plausible is not the same as helpful, honest or safe. Reinforcement learning from human feedback, RLHF, addresses this in stages. Human raters compare pairs of model responses and indicate which they prefer. Those preferences train a reward model that scores responses. Then the language model is fine-tuned with a policy-gradient method such as PPO to maximise the reward model's score, usually with a penalty for drifting too far from the original model. The result is the assistant behaviour users now expect from chatbots.
+
+RLHF also illustrates reward design problems at scale. The reward model is an imperfect proxy for human judgement, and optimising it too hard produces sycophancy, verbosity or other distortions, a phenomenon sometimes called over-optimisation. Newer approaches, including direct preference optimisation, which skips the separate reward model, and reinforcement learning with verifiable rewards, where correctness in mathematics or code can be checked automatically, are active responses to these limits. The lesson generalises: reinforcement learning is an extremely effective optimiser, and precisely because of that, the quality of the reward signal determines the quality and safety of the outcome.
+
+## Applications beyond games
+
+Outside games and language models, reinforcement learning is used where decisions are sequential, feedback is measurable and simulation or logged data is available. Google reported substantial energy savings by applying deep reinforcement learning to data centre cooling. Reinforcement learning controllers have been demonstrated for plasma shaping in tokamak fusion reactors, for stratospheric balloon station-keeping, for warehouse robot coordination, for chip floorplanning in hardware design, for traffic signal timing, and for optimising industrial processes. In recommendation and advertising systems, bandit algorithms, a simplified one-step form of reinforcement learning, balance exploring new items against exploiting known preferences. In each successful case the ingredients resemble the game setting more than they first appear: a simulator or abundant data, a reward that genuinely captures the goal, and room to make mistakes safely during learning.
+
+Where those ingredients are missing, adoption is slower. Healthcare, education and public policy involve delayed outcomes, confounded data, ethical constraints on experimentation and rewards that are contested or hard to measure. Offline reinforcement learning, causal inference and careful evaluation are prerequisites there, and claims in such domains deserve extra scrutiny. The honest summary is that reinforcement learning is a transformative tool for well-specified sequential decision problems and a research challenge for ill-specified ones.
+
+## Frequently asked questions
+
+### What is the difference between reinforcement learning and supervised learning?
+
+Supervised learning trains on labelled examples that show the correct output for each input. Reinforcement learning trains from a reward signal that scores the agent's behaviour without specifying what the correct action was. The agent must explore, discover which actions lead to high reward, and assign credit for delayed outcomes, which makes reinforcement learning more general but also less sample efficient.
+
+### What is a reward function and why does it matter so much?
+
+The reward function assigns a number to each transition, telling the agent what to maximise. It is effectively the specification of the task. If the reward captures the true goal, the agent can discover excellent behaviour. If it is a flawed proxy, the agent will exploit the flaw, a failure called reward hacking, so reward design is one of the most important and difficult parts of any project.
+
+### How did AlphaGo learn to play Go?
+
+AlphaGo combined neural networks that suggest moves and evaluate positions with Monte Carlo tree search for planning. It was first trained on recorded human games, then improved through reinforcement learning in self-play. Its successor AlphaZero learned from self-play alone, starting from random moves and the rules of the game, and surpassed AlphaGo in Go as well as mastering chess and shogi.
+
+### Why does reinforcement learning need so much data?
+
+The agent learns from its own trial and error, and early behaviour is poor, so most early experience is uninformative. Rewards are often sparse and delayed, making credit assignment hard, and exploration must cover enough of the state space to find good strategies. Simulators make millions of trials cheap, which is why games and simulated robotics progress fastest, while real-world learning remains expensive.
+
+### Where is reinforcement learning used in everyday technology?
+
+It fine-tunes language models through human feedback, powers recommendation and advertising bandits that balance exploration with exploitation, controls data centre cooling and some industrial processes, assists warehouse robotics and chip design, and underlies game-playing and planning systems. The common thread is sequential decisions with measurable feedback and a safe way to practise.
+
+## Conclusion
+
+Reinforcement learning is the science of learning from consequences. An agent acts, the environment responds with a new state and a reward, and algorithms rooted in Bellman equations, value functions and policy gradients gradually shape behaviour that maximises long-term return. Exploration must be balanced against exploitation, credit for delayed outcomes must be assigned to the actions that caused them, and the reward function must faithfully capture the real goal, because the agent will optimise exactly what it is given. Deep networks extended these ideas to raw pixels and vast state spaces, self-play produced AlphaGo and AlphaZero, and human feedback turned the same machinery toward aligning language models. The limitations are equally clear: sample hunger, brittle rewards and the danger of exploring in the real world. Where a problem offers a simulator, a crisp reward and room to fail safely, reinforcement learning is among the most powerful tools in artificial intelligence. Where it does not, designing the reward and the learning environment carefully is the real work, and the algorithm is only the beginning.
+
+## Continue reading
+
+Explore related guides: [Machine Learning vs Deep Learning: What Is the Difference?](/MachineAcademy/posts/machine-learning-vs-deep-learning/), [Neural Networks Explained From Scratch: Neurons, Weights and Learning](/MachineAcademy/posts/neural-networks-explained-from-scratch/), [How AI Agents Work: Planning, Tools and Memory](/MachineAcademy/posts/how-ai-agents-work-planning-tools-memory/).
+
+<ToolBox tools={['scientific-calculator', 'json-formatter', 'regex-tester', 'slug-generator', 'meta-tag-generator']} />

@@ -1,0 +1,112 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Backups Work: The 3-2-1 Rule, Snapshots and Ransomware Defence
+
+Ask anyone who has lost a thesis, a photo library or a company database, and they will tell you the same thing: the disaster was not exotic. A drive failed, a laptop was stolen, a folder was deleted by mistake, or ransomware encrypted everything overnight. Backups exist because storage devices fail, people make mistakes, and attackers deliberately destroy data. Yet backups are also one of the most misunderstood parts of computing. Copying files to a USB drive once a year is not a backup strategy, syncing a folder to the cloud is not automatically a backup, and a backup that has never been tested is a hope rather than a plan.
+
+This guide explains how backups actually work and how to build a system that survives real disasters. It covers the classic 3-2-1 rule and its modern extensions, the difference between full, incremental and differential backups, deduplication and compression, snapshots and versioning, and the crucial distinction between synchronisation and backup. It then examines ransomware, which has turned backups into a primary target, and the defences that keep recovery possible: immutability, offline copies, encryption and tested restores. Whether you protect a single laptop or a fleet of servers, the principles are the same.
+
+## Why data disappears: the threats backups answer
+
+A backup strategy starts by naming the ways data can be lost. Hardware failure is the most familiar: spinning disks wear out, SSDs can die suddenly, and any single device should be treated as temporary. Accidental deletion and corruption are just as common, and they have a nasty property: synchronisation faithfully propagates them to every copy within seconds. Theft, fire and flood destroy everything in one location at once. Software bugs can corrupt databases quietly over weeks before anyone notices. And ransomware deliberately encrypts or deletes data, then extorts payment, often after spending days inside a network hunting for backups to destroy first.
+
+Each threat defeats a different naive defence. A second drive in the same computer answers drive failure but not theft or fire. Cloud sync answers theft but propagates deletion and ransomware encryption. A backup drive permanently attached to the machine is convenient but reachable by the same malware. A serious strategy layers copies so that no single event, whether a failed disk, a mistaken command, a burglar or an attacker, can destroy every version of the data at once. That layering is exactly what the 3-2-1 rule formalises.
+
+## The 3-2-1 rule and its modern extensions
+
+The 3-2-1 rule, popularised by photographer Peter Krogh and adopted across the IT industry, states: keep at least three copies of your data, on two different types of media, with one copy offsite. The original counts as one copy, so the rule means two backups beyond the live data. Two media types might be an external drive and cloud storage, or a NAS and tape, so that a flaw or failure mode affecting one technology does not take out both. One offsite copy ensures that fire, flood or theft at the primary location cannot destroy everything.
+
+Modern practice extends the rule to 3-2-1-1-0: three copies, two media, one offsite, one offline or immutable, and zero errors, meaning backups are verified and restores are tested. The extra offline or immutable copy answers ransomware, which specifically targets reachable backups. The zero-errors requirement answers the quiet killer of backup plans: jobs that appear to run but produce corrupt, incomplete or unrestorable data. For a home user, 3-2-1 might be a laptop, an external drive at home, and cloud backup. For a business, it might be production storage, a local backup appliance, and immutable cloud storage in another region, with a periodic offline tape rotation.
+
+<Callout title="Sync is not backup">
+  File synchronisation keeps copies identical, including deletions, corruption and ransomware-encrypted files, and it does so quickly. A backup keeps historical versions you can roll back to. Sync services with long version history can contribute to a strategy, but sync alone does not protect against the most common disasters.
+</Callout>
+
+## Full, incremental and differential backups
+
+Copying everything every night is simple but wasteful, so backup systems use strategies to copy only what changed. A full backup copies all selected data and can be restored on its own. An incremental backup copies only what changed since the last backup of any kind, making each run small and fast, but a restore must apply the full backup and then every incremental in sequence. A differential backup copies everything changed since the last full backup, growing larger each day but needing only two pieces to restore: the last full and the latest differential.
+
+Modern systems blur these categories. Block-level incremental backups track which blocks of a file or disk image changed, so even a huge database or virtual machine can be backed up by sending only its changed blocks. Synthetic full backups assemble a fresh full backup from the previous full plus incrementals on the backup server itself, without re-reading the source. Forever-incremental designs take one full backup and then incrementals indefinitely, reconstructing any point in time on demand. The right choice depends on the balance between backup window, storage cost, network bandwidth and how fast a restore must complete.
+
+## Deduplication, compression and encryption
+
+Backup storage would explode without data reduction. Compression squeezes each file, typically saving substantial space on documents and logs but little on already-compressed photos and video. Deduplication goes further: data is split into chunks, each chunk is hashed, and identical chunks are stored only once, no matter how many files or backup generations contain them. Because most data barely changes between backups, deduplication ratios of ten to one or better are common, which is what makes keeping months of daily restore points affordable.
+
+Encryption protects backups wherever they travel and rest. Data should be encrypted in transit, so it cannot be intercepted on the network, and at rest, so a stolen drive or breached cloud account does not expose its contents. The encryption key then becomes the most important secret in the system: lose it, and the backups are mathematically unrecoverable; leak it, and the encryption is decoration. Keys therefore need their own protection, stored separately from the backups, ideally in a password manager or key management service, with a recovery copy kept somewhere safe and offline. Client-side encryption, where data is encrypted before leaving the machine and the provider never sees the key, offers the strongest privacy for cloud backups.
+
+## Snapshots: instant, space-efficient, but not backups
+
+Snapshots capture the state of a volume or virtual machine at a moment in time. Thanks to copy-on-write file systems such as APFS, Btrfs and ZFS, and to storage arrays and hypervisors, a snapshot is created almost instantly and consumes space only for blocks that change afterwards. Snapshots are superb for rolling back a bad update, recovering a deleted file, or taking a consistent image of a running system before backing it up. Database and virtual-machine backups routinely begin with a snapshot so the copy represents a single coherent moment rather than a smear of changes made during the backup.
+
+But a snapshot is not a backup, for the same reason a spare key inside the house is not a spare key. Snapshots live on the same storage as the original data, sharing its fate: if the drive fails, the array is destroyed, or ransomware gains control of the system, snapshots die with the data they were meant to protect. Attackers know this and routinely delete shadow copies and snapshots as their first move. The correct role for snapshots is as a fast first line of recovery inside a strategy whose other copies live elsewhere, on different media, under different control.
+
+<Callout title="The snapshot trap">
+  Snapshots feel like backups because they let you travel back in time, but they share hardware and fate with the original. Treat them as convenience and speed, never as your only protection. A real backup copy must survive the loss of the system it came from.
+</Callout>
+
+## Retention: how far back should you be able to go?
+
+Keeping every backup forever is neither possible nor necessary, so retention policies decide which restore points survive. A common pattern is grandfather-father-son: keep daily backups for a week or two, weekly backups for a month or two, and monthly backups for a year or more. This gives fine-grained recovery for recent mistakes and coarse recovery for slow-discovered problems, such as corruption or a ransomware infection that began weeks before it detonated. Deduplication makes such policies affordable, because old restore points mostly reference chunks already stored.
+
+Retention length is a risk decision. Ransomware groups may dwell in a network for weeks, and data corruption can go unnoticed for months, so a backup history of only a few days may contain no clean copy. Organisations with legal or regulatory duties may need to retain records for years, while personal data raises the opposite concern of not keeping copies longer than needed. The practical approach is to decide, for each kind of data, how far back recovery might plausibly be required, then set retention to exceed that horizon with margin, and protect at least some restore points from deletion for their whole retention period.
+
+## Ransomware: backups are the target now
+
+Ransomware changed backup design because attackers learned that organisations with good backups simply restore and refuse to pay. Modern ransomware operations therefore spend time inside the network first, mapping infrastructure, stealing data for double extortion, and locating backup systems. When the attack triggers, they delete or encrypt backups, wipe snapshots and shadow copies, and only then encrypt production systems. A backup that is continuously mounted, writable with the same credentials as production, and deletable by an administrator account the attacker has compromised is not a defence; it is part of the blast radius.
+
+The countermeasures follow from the attack. Immutability means backup data cannot be modified or deleted for a defined period, even by an administrator, enforced by the storage system itself; cloud object storage with object-lock features and modern backup appliances provide this. Offline copies, such as rotated external drives or tape kept disconnected, are unreachable by definition. Separate credentials and network segmentation mean compromising production does not automatically compromise backups. And versioned, long-retention backups ensure that even if recent restore points are poisoned or encrypted, an older clean one survives. The 3-2-1-1-0 rule exists precisely because of this threat.
+
+| Backup approach | Protects against | Weakness | Typical role |
+| --- | --- | --- | --- |
+| Cloud sync with version history | Device loss, some deletions | Propagates corruption and encryption quickly | Convenience copy, not sole backup |
+| External drive, always attached | Drive failure, accidental deletion | Reachable by ransomware and theft at same site | Local fast restore |
+| External drives rotated offline | Ransomware, deletion, drive failure | Manual effort, restore is slower | Offline copy in 3-2-1-1-0 |
+| NAS backup with snapshots | Fast local recovery, versioning | Same site, target if credentials compromised | Local backup tier |
+| Cloud backup, versioned and encrypted | Fire, theft, site loss | Restore speed depends on bandwidth | Offsite copy |
+| Immutable cloud object storage | Ransomware deletion of backups | Cost and retention must be planned | Ransomware-proof tier |
+| Tape rotation offsite | Ransomware, site disaster, long retention | Slow random restore, handling overhead | Archive and last resort |
+
+## Restores: the only part that matters
+
+A backup system has one job: restoring data when needed, within a tolerable time, to a clean state. Two measures define success. The recovery point objective is how much data loss is acceptable, measured in time: hourly backups mean losing at most an hour of work. The recovery time objective is how long restoration may take: minutes for a single file, perhaps hours for a whole server. These objectives drive design. Frequent incremental backups shrink the recovery point; local copies and fast media shrink recovery time; cloud-only backups of huge datasets may take days to download, which is why some providers offer to ship physical drives for large restores.
+
+Testing is where most strategies fail. Backup jobs report success while quietly excluding a critical folder, running out of space, or producing images that will not boot. The remedy is scheduled restore tests: recover individual files, restore a virtual machine into an isolated network, verify checksums, and confirm that encryption keys and credentials actually work. Automated verification, where the backup system boots or mounts backups and checks them, catches problems early. The zero in 3-2-1-1-0 is not a slogan; it is an instruction to prove, regularly, that recovery works, because the worst day to discover a broken backup is the day you need it.
+
+## Building a practical backup system
+
+For an individual, a solid setup is simple: enable the operating system's built-in backup to an external drive, add an encrypted cloud backup service for the offsite copy, keep the external drive disconnected or rotate two drives if ransomware is a concern, and store the encryption password in a password manager. For a small business, add a NAS or backup appliance with versioned, deduplicated backups of servers and endpoints, replicate to immutable cloud storage, separate backup credentials from daily administration, and test restores monthly. For larger organisations, the same pattern scales with dedicated backup networks, immutable repositories, tape or offline rotation, and formal recovery objectives per application.
+
+Whatever the scale, automate everything. Manual backups are forgotten precisely during busy periods, and a backup regime that depends on someone remembering a cable will fail. Monitor job results and alert on failures, watch storage capacity before it fills, and review retention as data grows. Protect the backup system itself with strong authentication, updates and least-privilege access. Finally, document the recovery procedure, including where keys live and in what order systems are restored, and keep that document available even if the network is down. In a crisis, a written plan beats memory.
+
+## Frequently asked questions
+
+### Is cloud storage a backup?
+
+Not by itself. Sync services mirror the current state of your files, including deletions and ransomware encryption, though version history and trash features soften this. A dedicated cloud backup service keeps historical, versioned restore points, ideally encrypted and protected from deletion, which is what makes it a genuine backup copy and a good offsite tier in a 3-2-1 strategy.
+
+### How often should I back up?
+
+As often as the amount of work you can afford to lose. If losing a day of documents is painful, back up at least daily; databases and busy servers often back up hourly or continuously. Modern incremental and deduplicated backups make frequent runs cheap, so the practical answer for most people is automatic daily or hourly backups with several weeks of retention.
+
+### What is the difference between a snapshot and a backup?
+
+A snapshot is an instant, space-efficient point-in-time view that shares storage with the original data, ideal for quick rollback. A backup is an independent copy that survives the loss of the original system. Snapshots are a valuable layer for speed, but because they share fate with the source, they cannot replace backups on separate media, ideally including an offline or immutable copy.
+
+### Can ransomware delete my backups?
+
+Yes, and modern ransomware tries to do exactly that before encrypting your files. Backups that are always connected and deletable with compromised credentials are vulnerable. Immutable storage that refuses modification or deletion for a set period, offline rotated drives or tape, separate backup credentials, and long versioned retention are the defences that keep a clean restore point available.
+
+### How do I know my backups actually work?
+
+Restore something. Test recovering individual files regularly, and periodically perform a full restore of a machine or application into an isolated environment, checking that it boots, the data is intact, and encryption keys work. Enable automated verification and failure alerts in your backup software. An untested backup is an assumption, and assumptions fail under pressure.
+
+## Conclusion
+
+Backups work by ensuring that no single failure, mistake or attacker can destroy every copy of your data. The 3-2-1 rule captures the essence, three copies, two media, one offsite, and its modern extension adds an offline or immutable copy against ransomware and a demand for zero unverified backups. Incremental strategies, deduplication and compression make frequent, long-retention backups affordable; encryption keeps them private; snapshots provide speed but never substitute for independent copies. Above all, a backup is only as good as its restore, so objectives for data loss and recovery time, plus regular tested restores, turn a pile of copies into a recovery capability. Set it up once, automate it, protect it from the same threats as the data itself, and the next failed drive or ransomware note becomes an inconvenience rather than a catastrophe.
+
+## Continue reading
+
+Explore related guides: [Cybersecurity Fundamentals: A Complete Guide](/MachineAcademy/posts/cybersecurity-fundamentals-complete-guide/), [Cloud Computing Explained: IaaS, PaaS and SaaS](/MachineAcademy/posts/cloud-computing-explained-iaas-paas-saas/), [How Encryption Works: Symmetric and Asymmetric Cryptography Explained](/MachineAcademy/posts/how-encryption-works-symmetric-asymmetric/).
+
+<ToolBox tools={['pdf-to-text', 'data-size-converter', 'base64-encoder', 'json-formatter', 'slug-generator']} />

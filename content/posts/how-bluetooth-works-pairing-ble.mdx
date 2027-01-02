@@ -1,0 +1,111 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Bluetooth Works: Pairing, BLE and the 2.4 GHz Band
+
+Bluetooth is the invisible cable replacement inside earbuds, keyboards, mice, cars, watches, medical sensors and billions of other devices. It connects over a few metres to a few hundred, sips power in its low-energy form, and negotiates its way through one of the most crowded slices of radio spectrum on Earth, the 2.4 gigahertz band it shares with Wi-Fi, microwave ovens and countless other gadgets. Yet for most people Bluetooth is a small blue icon and an occasional pairing frustration. Underneath that icon sits a carefully layered protocol stack, a frequency-hopping radio designed to dodge interference, a pairing ceremony that creates shared secret keys, and two quite different personalities: Classic Bluetooth for continuous audio streaming, and Bluetooth Low Energy for devices that must run for years on a coin cell.
+
+This guide explains how Bluetooth actually works. It covers the 2.4 gigahertz band and frequency hopping, the difference between Classic Bluetooth and Bluetooth Low Energy, how advertising and scanning let devices find each other, how pairing and bonding create encrypted links, the profiles that define what devices do once connected, and how modern features such as LE Audio, direction finding and mesh networking extend the original idea. It also explains range, throughput and power trade-offs, common sources of interference and pairing failure, and where Bluetooth fits alongside Wi-Fi and other short-range radios.
+
+## A short history and two technologies under one name
+
+Bluetooth was created in the 1990s by engineers at Ericsson, named after Harald Bluetooth, the Danish king credited with uniting tribes, with the logo formed from his initials in runes. The Bluetooth Special Interest Group, founded in 1998, now stewards the standard, and virtually every phone, laptop and tablet ships with it. The original design, now called Bluetooth Classic or BR/EDR, for Basic Rate and Enhanced Data Rate, was built for continuous links such as hands-free car kits and wireless headsets, streaming audio and replacing serial cables.
+
+Bluetooth Low Energy, introduced in Bluetooth 4.0 in 2010 and derived from Nokia's Wibree work, was designed for a different world: sensors, beacons, fitness trackers and smart-home devices that send small bursts of data and sleep the rest of the time. A BLE device can advertise its presence, connect, exchange a few bytes and disconnect in milliseconds, then sleep at microamp currents, which is how a temperature sensor runs for years on a small battery. Modern chips are dual-mode, supporting both Classic and Low Energy, and since Bluetooth 5 the low-energy side has gained longer range, higher throughput, audio support and mesh networking, blurring the old division. Understanding which personality a device uses explains most of its behaviour, battery life and compatibility.
+
+## The 2.4 GHz band and frequency hopping
+
+Bluetooth operates in the 2.4 gigahertz industrial, scientific and medical band, roughly 2.400 to 2.4835 gigahertz, which is unlicensed in most of the world. That openness is why Bluetooth is everywhere, and also why the band is crowded: Wi-Fi networks, Zigbee and Thread smart-home radios, wireless game controllers, baby monitors and microwave ovens all emit energy there. Bluetooth's core defence is frequency hopping spread spectrum. Classic Bluetooth divides the band into 79 channels of one megahertz and hops between them 1,600 times per second in a pseudo-random sequence known to both connected devices. Any given hop may collide with interference, but the next hop is elsewhere, so errors are brief and retransmission can repair them.
+
+Bluetooth Low Energy uses 40 channels of two megahertz, with three dedicated advertising channels, numbered 37, 38 and 39, placed to avoid the most common Wi-Fi channels, and 37 data channels used after connection. BLE also hops between channels during a connection, following a sequence derived from a channel map that can exclude channels known to be busy. Adaptive frequency hopping in Classic Bluetooth similarly detects channels suffering interference, for example from a nearby Wi-Fi network, and removes them from the hopping sequence. The result is a radio that is robust not because it overpowers interference, but because it constantly moves away from it. Transmit power is modest by design, typically from a fraction of a milliwatt to 100 milliwatts depending on device class, which limits range to roughly ten metres for many consumer devices, though Bluetooth 5 long-range modes and favourable conditions extend that considerably.
+
+<Callout title="Why Bluetooth hops">
+  Frequency hopping spreads a Bluetooth connection across the whole 2.4 GHz band many times per second. Interference from Wi-Fi or a microwave oven ruins only the hops that land on it, and retransmission on a later hop repairs the loss. Robustness comes from agility, not power.
+</Callout>
+
+## Finding each other: inquiry, advertising and scanning
+
+Before two devices can talk, they must discover each other. Classic Bluetooth uses inquiry: a device broadcasts inquiry packets hopping across frequencies, and discoverable devices respond with their address, clock information and device class. BLE uses advertising, which is simpler and more flexible. A peripheral, such as earbuds or a heart-rate sensor, periodically broadcasts small advertising packets on the three advertising channels. Those packets can carry the device name, the services it offers, battery level, sensor readings, or manufacturer-specific data, all before any connection exists. A central device, usually a phone or computer, scans by listening on the advertising channels, collects advertisements, and decides whether to connect.
+
+Advertising is the foundation of several familiar behaviours. Beacons in shops and museums simply advertise an identifier that a phone app interprets as a location. Exposure-notification systems during the pandemic exchanged rotating Bluetooth identifiers through advertising without connecting. Battery-friendly sensors can broadcast their readings in advertisements and never connect at all. The trade-off is that advertising is unencrypted broadcast: anyone in range can receive it, which is why privacy features randomise device addresses and rotate them over time, so that a phone or wearable cannot be tracked indefinitely by a fixed Bluetooth address.
+
+Roles matter once a connection forms. In BLE, the central initiates and manages the connection, dictating timing, while the peripheral accepts it. In Classic Bluetooth the equivalents are master and slave in a small network called a piconet, where one master coordinates up to seven active slaves. A phone is usually central or master to earbuds, a watch and a keyboard simultaneously, juggling several connections with different timing and power needs, which is why a busy phone's Bluetooth stack is a small scheduling system in its own right.
+
+## Pairing, bonding and encryption
+
+Discovery tells devices that each other exist; pairing creates trust. Pairing is the process by which two devices generate shared secret keys, authenticate each other to a degree appropriate for the device type, and encrypt the link. Bonding is storing those keys so that future connections can re-encrypt immediately without repeating the ceremony. When your phone remembers your earbuds and reconnects automatically, that is bonding at work. When a device has been factory reset or its stored keys are deleted, the bond is broken and pairing must happen again, which explains the classic advice to forget a device and pair it afresh when connections misbehave.
+
+Classic Bluetooth pairing evolved from a PIN code entered on both devices to Secure Simple Pairing, which uses elliptic-curve Diffie-Hellman key exchange so that an eavesdropper recording the pairing cannot derive the keys. Association models adapt to device capabilities: Just Works for devices with no display or keyboard, such as earbuds; numeric comparison, where both screens show the same six-digit number for the user to confirm; passkey entry; and out-of-band pairing using NFC or a QR code. BLE pairing, through the Security Manager Protocol, offers similar models, and LE Secure Connections likewise uses elliptic-curve Diffie-Hellman. The details differ, but the goals are constant: resist passive eavesdropping, limit man-in-the-middle attacks to what the device's user interface allows, and derive fresh session keys for encryption, typically AES-based in BLE.
+
+Security is not automatic, however. Just Works pairing, while encrypted, does not authenticate the other device, so a nearby attacker could in principle pair first. Implementation bugs in Bluetooth stacks have produced headline vulnerabilities over the years, and because Bluetooth is present in cars, medical devices and industrial equipment, patching matters. Users should keep devices updated, turn off discoverability when it is not needed, reject unexpected pairing requests, and remove bonds for devices they no longer own. None of this requires paranoia; it is the same hygiene as for Wi-Fi, applied to a radio people often forget is on.
+
+<Callout title="Pairing versus bonding versus connecting">
+  Pairing creates shared keys and encrypts a link. Bonding stores those keys for next time. Connecting is merely opening a link, which bonded devices do quickly and automatically. Most pairing problems are really stale bonding problems, fixed by forgetting the device on both sides and pairing again.
+</Callout>
+
+## Once connected: profiles, services and GATT
+
+A raw Bluetooth link moves bytes; profiles define meaning. Classic Bluetooth profiles include A2DP for stereo audio streaming, HFP for hands-free calling, HID for keyboards and mice, and SPP for serial-port replacement. A headset advertises the profiles it supports, the phone selects compatible ones, and each profile specifies codecs, commands and behaviour. This profile system is why a Bluetooth keyboard works with almost any computer without drivers: both sides implement the same HID profile.
+
+BLE organises data differently, through the Generic Attribute Profile, GATT. A peripheral exposes services, each containing characteristics, which are individual values such as heart rate, battery level or temperature, identified by standardised UUIDs for common functions. A central reads and writes characteristics, and can subscribe to notifications so the peripheral pushes updates when a value changes. This client-server model is simple, discoverable and power-efficient: the phone asks a sensor what it offers, subscribes to the measurements it wants, and sleeps between connection events. Custom services with vendor-specific UUIDs let manufacturers build proprietary features on the same foundation, which is why so many gadgets offer a companion app that speaks GATT to the device.
+
+Connection timing is negotiated too. BLE connections consist of brief connection events separated by a connection interval, from 7.5 milliseconds to four seconds. A keyboard needs short intervals for responsive typing; a temperature sensor can use long intervals and sleep between them, trading latency for battery life. Slave latency lets a peripheral skip several connection events when it has nothing to send, and a supervision timeout declares the link lost if events stop arriving. Much of BLE engineering is choosing these parameters so a device feels responsive while its battery lasts.
+
+## Audio: from A2DP to LE Audio and Auracast
+
+Audio made Bluetooth famous, and audio still pushes its limits. Classic A2DP streaming typically uses the SBC codec, with optional higher-quality codecs such as AAC, aptX and LDAC depending on device support, trading bitrate, latency and licensing. Latency matters for video and gaming: a delay of a few hundred milliseconds is noticeable, which is why low-latency codecs and modes exist and why truly wireless earbuds must synchronise two earpieces with each other as well as with the phone.
+
+Bluetooth 5.2 introduced LE Audio, built on the LC3 codec, which delivers good quality at lower bitrates than SBC and supports multiple simultaneous streams, hearing-aid use cases, and Auracast broadcast audio. Auracast lets one source broadcast to many receivers, so an airport or gym could transmit announcements or television audio directly to visitors' earbuds and hearing aids, with the user choosing a broadcast much as they choose a Wi-Fi network. LE Audio is gradually replacing Classic audio in new earbuds and hearing aids, though the transition takes years because both source and sink must support it. When buying audio gear, codec support on both ends, not just the earbuds, determines what you actually hear.
+
+| Feature | Bluetooth Classic (BR/EDR) | Bluetooth Low Energy (BLE) |
+| --- | --- | --- |
+| Designed for | Continuous audio, serial replacement | Sensors, beacons, bursty small data |
+| Channels | 79 channels, 1 MHz, 1,600 hops/sec | 40 channels, 2 MHz, 3 advertising |
+| Typical throughput | Up to about 2.1 Mbps (EDR) | Up to about 1.4 Mbps (2M PHY), less in practice |
+| Power | Higher, always-on links | Very low, sleeps between events, years on coin cell |
+| Data model | Profiles such as A2DP, HFP, HID | GATT services and characteristics |
+| Examples | Headsets, car kits, keyboards | Fitness trackers, beacons, smart locks, LE Audio |
+
+## Range, speed and the newer Bluetooth 5 features
+
+Advertised Bluetooth range figures require interpretation. Bluetooth 5 introduced coded PHY modes that add forward error correction, extending range up to roughly four times at the cost of throughput, with theoretical distances of hundreds of metres in open air. The 2M PHY doubles symbol rate for faster transfers at similar range. In practice, walls, human bodies, which absorb 2.4 gigahertz energy strongly, device antenna quality and interference decide real range, and ten to thirty metres indoors is typical for consumer gear. Throughput likewise falls well below headline rates after protocol overhead, retransmissions and connection-interval scheduling. Bluetooth is a short-range, low-to-moderate throughput technology by design; moving large files is Wi-Fi's job, and Bluetooth often hands off to Wi-Fi for exactly that reason, as in AirDrop-style transfers.
+
+Newer versions add refinement rather than revolution. Direction finding, using angle of arrival or departure measured across antenna arrays, enables indoor positioning and item-finding with better precision than signal strength alone. Mesh networking, standardised as a profile over BLE, lets lighting and building-automation devices relay messages across a building, each node forwarding for others. Channel sounding in Bluetooth 6 aims at secure, accurate distance measurement for digital keys and find-my-device features. Each addition preserves backward compatibility, which is both Bluetooth's strength and its constraint: a new phone must still talk to a decade-old headset.
+
+## Interference, troubleshooting and coexistence
+
+Most Bluetooth problems are radio problems or state problems. Wi-Fi on 2.4 gigahertz channels overlaps Bluetooth channels; adaptive hopping mitigates but cannot abolish collisions, especially when a phone uses both radios at once for streaming and Bluetooth audio. Microwave ovens leak energy near 2.45 gigahertz. USB 3 ports and cables emit broadband noise that can desensitise nearby Bluetooth receivers, a surprisingly common cause of keyboard and mouse stutter when a dongle sits beside a USB 3 hub. Metal desks, water-filled bodies and pockets attenuate signals. The fixes follow from the physics: move dongles on short extension cables away from noise sources, prefer 5 gigahertz Wi-Fi when possible, keep the path between devices reasonably clear, and update firmware, since stack bugs masquerade as radio faults.
+
+State problems are the other half. Stale bonds after a device reset, a peripheral still bonded to and auto-connecting with another phone, a headset in multipoint mode clinging to a laptop, or a device that is connected but with the wrong profile active, all present as Bluetooth is broken. Forgetting the device on both sides, putting the peripheral genuinely into pairing mode, often a long button press until an LED pattern changes, and pairing close to the host with other Bluetooth hosts temporarily off resolves most cases. Checking whether the device is Classic, BLE or dual-mode also helps: a BLE-only sensor will never appear in a Classic-only pairing list, and some operating systems show the two kinds in different places.
+
+## Frequently asked questions
+
+### What is the difference between Bluetooth Classic and Bluetooth Low Energy?
+
+Classic Bluetooth was designed for continuous connections such as audio streaming and hands-free calls, with higher throughput and higher power use. Bluetooth Low Energy was designed for small, bursty data from sensors and wearables, sleeping between brief connection events so batteries last months or years. Most modern phones support both, and newer features such as LE Audio bring audio to the low-energy side.
+
+### Why does Bluetooth use the crowded 2.4 GHz band?
+
+The 2.4 gigahertz band is unlicensed almost everywhere, so devices can use it without spectrum fees or regional variants, at the cost of sharing it with Wi-Fi and many other gadgets. Bluetooth copes by frequency hopping across the band many times per second and avoiding channels known to be busy, so interference causes brief, repairable losses rather than failed connections.
+
+### Is Bluetooth pairing secure?
+
+Modern pairing uses elliptic-curve Diffie-Hellman key exchange and AES encryption, so passive eavesdropping on a paired link is not practical. The weak point is authentication on devices without screens or keyboards, which use Just Works pairing and cannot confirm the other device's identity. Keeping firmware updated, rejecting unexpected pairing requests and removing old bonds covers the realistic risks for most users.
+
+### How far does Bluetooth really reach?
+
+Typical consumer devices work reliably over about ten metres indoors, sometimes thirty with clear line of sight. Bluetooth 5 long-range coded modes can reach hundreds of metres in open air at lower throughput, but walls, bodies and interference reduce that sharply. Headline range figures assume ideal conditions that homes and offices rarely provide.
+
+### Why do my earbuds keep disconnecting or stuttering?
+
+Common causes are interference from 2.4 gigahertz Wi-Fi, USB 3 noise near a dongle, the phone being in a pocket on the opposite side of the body from the earbuds, low battery, or a stale bond after a firmware update. Moving the phone closer, using 5 gigahertz Wi-Fi, updating firmware and forgetting and re-pairing the earbuds resolve most cases.
+
+## Conclusion
+
+Bluetooth works by combining an agile radio with a layered, profile-driven protocol stack. In the crowded 2.4 gigahertz band it hops rapidly between channels to dodge Wi-Fi and other interference, discovers neighbours through inquiry or low-energy advertising, creates trust through pairing and bonding with modern elliptic-curve cryptography, and then exchanges meaningful data through Classic profiles or BLE's GATT services and characteristics. Classic Bluetooth still carries much of the world's wireless audio, while Bluetooth Low Energy powers sensors that run for years on coin cells and is absorbing audio, mesh networking, direction finding and precise distance measurement. Its limits, modest range and throughput, pairing friction, and sensitivity to a noisy band, are the price of a universal, low-power, licence-free radio that fits in an earbud. Judged by the billions of devices that rely on it daily, that trade has been one of the most successful in the history of wireless technology.
+
+## Continue reading
+
+Explore related guides: [How QR Codes Work: Encoding, Error Correction and Scanning](/MachineAcademy/posts/how-qr-codes-work-error-correction/), [How Speech Recognition Works: From Sound Waves to Text](/MachineAcademy/posts/how-speech-recognition-works/), [How Video Streaming Works: Adaptive Bitrate and Codecs](/MachineAcademy/posts/how-video-streaming-works-adaptive-bitrate/).
+
+<ToolBox tools={['data-size-converter', 'word-counter', 'case-converter', 'text-diff', 'slug-generator']} />

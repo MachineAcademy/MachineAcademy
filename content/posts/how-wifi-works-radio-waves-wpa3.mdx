@@ -1,0 +1,104 @@
+import { Callout } from '@/components/Callout';
+import { ToolBox } from '@/components/ToolBox';
+
+# How Wi-Fi Works: Radio Waves, Channels and WPA3 Security
+
+Wi-Fi feels like magic until it stops working. A laptop connects in seconds, video streams through walls, and dozens of devices share one small box in the corner of a room, yet a neighbour's router, a microwave oven or a thick concrete wall can suddenly make everything slow. Behind that everyday experience sits a carefully engineered radio system: electromagnetic waves carrying modulated symbols, a shared medium governed by listening before talking, frequency channels that must be chosen wisely, and modern cryptography that keeps strangers from reading or joining your network. Understanding those layers explains both why Wi-Fi is so convenient and why placement, channel selection and security settings matter so much.
+
+This guide explains how Wi-Fi actually works, from the physics of radio waves to the details of WPA3 security. It covers frequency bands and channels, how data is encoded onto a carrier, how devices avoid talking over each other, what the generations from Wi-Fi 4 to Wi-Fi 7 changed, and how association, encryption and roaming work in practice. It closes with practical guidance on improving coverage and securing a home or office network, and an honest look at the limits of wireless compared with a cable.
+
+## Wi-Fi is radio, and radio is light you cannot see
+
+Wi-Fi is a family of wireless local area network standards defined by IEEE 802.11 and marketed by the Wi-Fi Alliance. At its heart it is simply radio communication: an antenna converts electrical signals into electromagnetic waves, those waves travel through air at the speed of light, and a receiving antenna converts them back into electrical signals. Wi-Fi waves are the same kind of phenomenon as visible light, only at much lower frequencies and longer wavelengths. A 2.4 gigahertz signal has a wavelength of about 12.5 centimetres, while a 5 gigahertz signal has a wavelength of about 6 centimetres and a 6 gigahertz signal about 5 centimetres. Those wavelengths interact with walls, furniture, human bodies and metal objects in ways that shape real coverage far more than any number printed on a router box.
+
+Radio waves weaken with distance, following roughly an inverse-square law in free space, and they are absorbed, reflected, refracted and scattered by materials. Drywall and wood are relatively transparent, brick and concrete absorb much more, and metal, mirrors, water and foil-backed insulation can block or reflect signals almost completely. That is why a router works beautifully in the same room, struggles through two concrete walls, and may fail entirely behind a metal cabinet. It is also why higher frequencies, which carry more data, generally penetrate obstacles less well than lower frequencies. The 2.4 GHz band reaches farther and bends around obstacles more forgivingly, while 5 GHz and 6 GHz offer more capacity over shorter distances.
+
+<Callout title="Signal strength is not speed">
+  The bars on a phone show received signal strength, not usable throughput. A strong signal on a congested channel, with heavy interference or an old client, can still be slow, while a moderate signal on a clean wide channel can be very fast. Wi-Fi performance depends on signal quality, channel width, interference and how many devices are competing for airtime.
+</Callout>
+
+## Bands, channels and channel width
+
+Wi-Fi operates in unlicensed spectrum, meaning anyone may use it within power limits set by regulators, without buying a licence. That openness made Wi-Fi ubiquitous, but it also means your network shares the air with neighbours, Bluetooth devices, baby monitors, wireless cameras and, at 2.4 GHz, microwave ovens. The spectrum is divided into channels, each a slice of frequencies centred on a defined frequency. In the 2.4 GHz band there are fourteen channels in the standard, though only eleven are available in many regions, and each channel is about 20 megahertz wide while channel centres are only 5 megahertz apart. Neighbouring channels therefore overlap heavily, and in practice only channels 1, 6 and 11 are non-overlapping. Choosing channel 3, for example, guarantees interference from networks on both 1 and 6.
+
+The 5 GHz band offers many more channels, most of them non-overlapping at 20 MHz width, plus the option to bond channels together into 40, 80 or even 160 MHz wide channels for higher throughput. The 6 GHz band, opened for Wi-Fi 6E and Wi-Fi 7 in many countries, adds a large amount of clean spectrum with room for very wide channels and far less legacy interference, at the cost of shorter range and the need for new hardware on both ends. Wider channels are not automatically better. A 160 MHz channel doubles the theoretical rate of an 80 MHz channel, but it also collects twice the noise, is more likely to overlap a neighbour, and may force the radio to fall back to more robust, slower modulation. In dense apartment buildings, a narrower channel on a clean frequency often beats a wide channel fighting interference.
+
+| Band | Typical range | Available channels | Best use |
+| --- | --- | --- | --- |
+| 2.4 GHz | Longest, best through walls | Few, only 1, 6, 11 non-overlapping | Smart-home devices, far rooms, low-rate traffic |
+| 5 GHz | Medium | Many, wide channels possible | Laptops, phones, streaming, gaming |
+| 6 GHz | Shortest, cleanest | Very many, up to 320 MHz in Wi-Fi 7 | Nearby high-throughput devices, low congestion |
+
+## How data rides on a radio wave
+
+A radio carrier by itself carries no information. Information is encoded by modulating the wave: varying its amplitude, phase or frequency in agreed patterns that the receiver can distinguish. Modern Wi-Fi uses orthogonal frequency-division multiplexing, OFDM, which splits a channel into many narrow subcarriers, each carrying a small piece of data in parallel. This makes the system resilient to multipath, the phenomenon where copies of a signal bounce off walls and arrive slightly delayed, smearing symbols into each other. A guard interval between symbols gives those echoes time to settle, and error-correcting codes add redundancy so the receiver can repair damaged bits without asking for retransmission.
+
+The modulation order determines how many bits each symbol carries. Simple schemes such as BPSK carry one bit per symbol and survive very weak signals. QPSK carries two, 16-QAM carries four, 64-QAM six, 256-QAM eight, and Wi-Fi 6 introduced 1024-QAM carrying ten bits per symbol, with Wi-Fi 7 reaching 4096-QAM and twelve bits. Denser constellations demand a cleaner signal, because the receiver must distinguish points that sit closer together. This is why a device near the router negotiates a very high rate while the same device at the edge of coverage falls back step by step to slower, tougher modulation. Multiple antennas add another dimension: MIMO, multiple-input multiple-output, uses spatial streams to send different data over different antenna paths simultaneously, and beamforming focuses energy toward a client to improve its signal. Together, channel width, modulation, coding rate, spatial streams and guard interval determine the headline link rate, which is always higher than the real throughput a user sees after protocol overhead and sharing.
+
+## Sharing the air: listen before you talk
+
+Unlike a switched Ethernet cable, Wi-Fi is a shared medium. Every device within earshot on the same channel hears every transmission, and if two devices transmit at once, their signals collide and both are usually lost. Wi-Fi therefore uses carrier-sense multiple access with collision avoidance, CSMA/CA. Before sending, a device listens; if the channel is busy, it waits a random backoff time, then listens again. After sending a frame, it waits for an acknowledgement from the receiver. If no acknowledgement arrives, it assumes a collision or error, backs off longer, and retries. This polite scheme works remarkably well, but it has costs: acknowledgements, interframe spaces and backoff all consume airtime, and a single slow or distant device can consume a disproportionate share because its frames take longer to transmit at low rates. Airtime fairness features in modern access points mitigate this by allocating time rather than frame counts.
+
+Newer generations attack the sharing problem directly. Wi-Fi 6 introduced OFDMA, orthogonal frequency-division multiple access, which subdivides a channel into resource units so several clients can transmit or receive in the same interval on different subcarriers, much like lanes on a road. It also added scheduled uplink, where the access point coordinates transmissions instead of leaving every client to contend, and target wake time, which lets battery devices sleep on a schedule. Wi-Fi 7 adds multi-link operation, allowing a device to use two bands at once, for example 5 GHz and 6 GHz, for higher throughput or lower latency, plus wider 320 MHz channels and preamble puncturing, which lets a wide channel keep working around a narrow slice of interference instead of abandoning the whole width. Each generation keeps backward compatibility, so an old phone still connects, but it also still consumes airtime at its old, slower rates.
+
+<Callout title="Why one old device can slow everyone">
+  Because airtime is shared, a distant device transmitting at a low rate occupies the channel far longer per megabyte than a nearby device at a high rate. Moving weak clients to 2.4 GHz, adding an access point, or enabling airtime fairness can help the whole network more than buying a faster headline router speed.
+</Callout>
+
+## Connecting: discovery, association and addressing
+
+When you open the Wi-Fi list on a phone, you are seeing beacon frames that access points broadcast many times per second, announcing their network name, or SSID, supported rates and security capabilities. Your device may also send probe requests asking who is nearby. When you choose a network, the device and access point perform authentication and association, agreeing on capabilities such as channel width, spatial streams and security mode, and the client becomes associated with that particular radio, identified by its BSSID, which is essentially the radio's MAC address. Only after association and the security handshake does the client obtain an IP address, usually through DHCP from the router, and begin exchanging ordinary internet traffic. The Wi-Fi link is just the local hop; beyond the router, packets travel over Ethernet, fibre or cable exactly as they would from a wired machine.
+
+Roaming is the weak point of many home networks. A client, not the access point, decides when to move to a better radio, and some clients cling to a weak signal long after a stronger one is available. Standards such as 802.11k, 802.11v and 802.11r help by sharing neighbour information, suggesting transitions and speeding up the security handshake during a roam. Mesh systems combine multiple access points with coordinated management and a backhaul link between them, ideally wired Ethernet, otherwise a dedicated radio channel. A well-placed single router beats a badly placed mesh, and wired backhaul beats wireless backhaul whenever it is practical, because wireless backhaul consumes the same airtime clients need.
+
+## Security before WPA3: why WPA2 needed replacing
+
+Early Wi-Fi security, WEP, was broken within years and should never be used. WPA and then WPA2, based on the AES-CCMP cipher, served well for over a decade, but WPA2's password handshake had a structural weakness: an attacker who captured a handshake could test password guesses offline, at full speed, without interacting with the network again. Weak or common passwords fell quickly, and techniques such as KRACK showed that even the protocol's key handling could be manipulated in implementations. WPA2 also lacked forward secrecy for the password exchange, meaning capturing traffic and later learning the password could expose past sessions, and its open-network mode offered no encryption at all, leaving café traffic readable to anyone nearby.
+
+## WPA3: what changed and why it matters
+
+WPA3, introduced in 2018 and now required for Wi-Fi certification, fixes these problems in several distinct ways. For personal networks it replaces the WPA2 handshake with Simultaneous Authentication of Equals, SAE, a password-authenticated key exchange based on the Dragonfly protocol. SAE is resistant to offline dictionary attacks: each password guess requires a fresh interaction with the network, so an attacker cannot capture one handshake and crack it at leisure on powerful hardware. SAE also provides forward secrecy, so learning the password later does not decrypt previously captured traffic. Even a moderately strong password becomes far safer under WPA3, though a long, unique passphrase is still wise, because online guessing and social engineering remain possible and the password still grants full network access to anyone who knows it.
+
+WPA3 also mandates protected management frames, which authenticate certain control frames that were previously forgeable, making deauthentication attacks, where an attacker kicks clients off a network, much harder. For open networks, Wi-Fi Enhanced Open uses Opportunistic Wireless Encryption, OWE, to encrypt each client's traffic individually without a password, closing the café eavesdropping hole while keeping the convenience of open access, though it does not authenticate the network itself. In enterprise settings, WPA3 supports stronger cryptographic suites, including 192-bit security aligned with CNSA requirements, and enterprise networks generally authenticate users individually through 802.1X and a RADIUS server rather than sharing one password. Easy Connect, based on the Device Provisioning Protocol, lets devices join by scanning a QR code or tapping NFC instead of typing passwords, which is especially helpful for headless smart-home gadgets. A transition mode allows WPA2 and WPA3 clients on the same network during migration, but it necessarily keeps some WPA2 exposure, so it should be retired once all clients support WPA3.
+
+<Callout title="A strong password still matters">
+  WPA3 makes offline cracking of a captured handshake impractical, but the password is still the key to your network. Use a long, unique passphrase, disable WPS PIN enrolment, update router firmware, and consider a separate guest or IoT network so a compromised smart bulb cannot reach your laptop or file storage.
+</Callout>
+
+## Making Wi-Fi fast and reliable in practice
+
+Most Wi-Fi problems are physics and placement, not settings. Put the access point centrally, elevated, and away from metal enclosures, aquariums, mirrors and the floor, and remember that signals radiate in all directions, including through ceilings to neighbours. Prefer 5 GHz or 6 GHz for nearby performance devices and reserve 2.4 GHz for range and low-rate gadgets. Choose channels deliberately: 1, 6 or 11 on 2.4 GHz, and on 5 GHz pick a channel that avoids neighbours and, where relevant, radar-shared DFS channels that may force the radio to vacate when radar is detected. Keep channel width moderate in dense environments. Wire what you can: a desktop, television or games console on Ethernet frees airtime for everything else and removes one more variable. For large or concrete homes, add access points with wired backhaul rather than repeaters, which halve throughput by receiving and retransmitting on the same channel. Finally, keep firmware updated, because Wi-Fi security and stability fixes arrive through updates, and replace hardware that no longer receives them.
+
+It also helps to measure correctly. Test throughput locally, for example between two wired and wireless devices on your own network, before blaming the internet connection, and test at the places and times you actually use Wi-Fi. Interference is time-varying: neighbours stream in the evening, and a channel that is clean at noon may be crowded at night. Latency and jitter matter as much as headline speed for calls and games; a stable 100 megabits per second with low jitter beats an unstable gigabit link that spikes whenever someone walks past the router. Wi-Fi 6 and 7 improve scheduling and latency under load, but no wireless system matches a cable for consistency, which is why competitive gaming and serious home offices still reach for Ethernet first.
+
+## Frequently asked questions
+
+### What is the difference between 2.4 GHz, 5 GHz and 6 GHz Wi-Fi?
+
+They are different frequency bands with different trade-offs. The 2.4 GHz band travels farthest and passes through walls best but has few channels and heavy interference. The 5 GHz band offers many more channels and higher speeds over medium range. The 6 GHz band, used by Wi-Fi 6E and Wi-Fi 7, is the cleanest and widest but has the shortest range and requires newer devices. Many routers offer all bands under one network name and steer devices between them.
+
+### Why is my Wi-Fi slow even with a fast internet plan?
+
+Common causes include distance and walls weakening the signal, interference from neighbouring networks, an overcrowded or overlapping channel, old devices consuming airtime at low rates, a router placed in a corner or cabinet, and wireless backhaul or repeaters halving throughput. Testing with a wired connection separates internet problems from Wi-Fi problems, and moving the access point or changing channel often helps more than upgrading the plan.
+
+### Is WPA3 worth upgrading for?
+
+Yes. WPA3's SAE handshake resists offline password cracking, provides forward secrecy, and requires protected management frames that block common deauthentication attacks. If your router and devices support WPA3, enable it, ideally without WPA2 transition mode once all clients are compatible. Keep using a long, unique passphrase and updated firmware, because WPA3 strengthens the protocol rather than replacing good practice.
+
+### What do Wi-Fi 6 and Wi-Fi 7 actually improve?
+
+Wi-Fi 6 improved efficiency in crowded environments with OFDMA, scheduled uplink, better modulation and target wake time for battery devices. Wi-Fi 7 adds 320 MHz channels on 6 GHz, 4096-QAM, multi-link operation across bands and preamble puncturing. In a quiet home with few devices the gains may be modest, but in dense apartments, offices and homes full of gadgets they improve throughput, latency and reliability noticeably.
+
+### Should I hide my SSID or use MAC filtering for security?
+
+Neither provides meaningful security. Hidden SSIDs are still discoverable from client traffic and can cause connection quirks, while MAC addresses are easily spoofed. Real protection comes from WPA3 with a strong passphrase, updated firmware, disabled WPS PIN, and network segmentation through guest or IoT networks. Spend effort there rather than on obscurity measures.
+
+## Conclusion
+
+Wi-Fi works by encoding data onto radio waves in unlicensed spectrum, sharing that spectrum through polite listening and increasingly sophisticated scheduling, and protecting the exchange with modern cryptography. Bands and channels determine how much clean spectrum you have, modulation and MIMO determine how much data each hertz can carry at a given signal quality, and CSMA/CA with OFDMA determines how fairly that capacity is divided among competing devices. WPA3 closes the offline-cracking and management-frame weaknesses of earlier generations, while Enhanced Open finally encrypts password-free networks. Treat Wi-Fi as radio rather than magic, place access points with physics in mind, choose channels deliberately, wire the devices that matter most, and keep security current, and the invisible waves will behave far more predictably.
+
+## Continue reading
+
+Explore related guides: [How the Internet Actually Works](/MachineAcademy/posts/how-the-internet-actually-works/), [How Encryption Works: Symmetric and Asymmetric Cryptography Explained](/MachineAcademy/posts/how-encryption-works-symmetric-asymmetric/), [TCP vs UDP Explained](/MachineAcademy/posts/tcp-vs-udp-explained/).
+
+<ToolBox tools={['dns-lookup', 'website-status-checker', 'data-size-converter', 'json-formatter', 'url-parser']} />
